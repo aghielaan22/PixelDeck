@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +13,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
@@ -60,6 +60,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,17 +85,8 @@ import com.example.data.audio.PadTelemetry
 import com.example.data.model.SynthKit
 import com.example.data.model.SynthPadConfig
 import com.example.data.model.parseHexColor
-import com.example.ui.theme.ArcadeMint
-import com.example.ui.theme.ConsoleBezel
-import com.example.ui.theme.ConsoleChassis
-import com.example.ui.theme.ConsoleSurface
-import com.example.ui.theme.ConsoleSurfaceElevated
-import com.example.ui.theme.ConsoleWell
-import com.example.ui.theme.InkMuted
-import com.example.ui.theme.InkPrimary
-import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.StatusError
-import com.example.ui.theme.SynthCoral
+import com.example.ui.theme.LocalHapticsEnabled
+import com.example.ui.theme.PixelDeckTheme
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,6 +100,13 @@ fun BeatsScreen(
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val p = PixelDeckTheme.palette
+    val haptic = LocalHapticFeedback.current
+    val hapticsOn = LocalHapticsEnabled.current
+
+    fun tick() {
+        if (hapticsOn) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage
@@ -117,7 +116,7 @@ fun BeatsScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(ConsoleChassis)) {
+    Box(modifier = modifier.fillMaxSize().background(p.chassis)) {
         if (isExpanded) {
             Row(
                 modifier = Modifier
@@ -131,9 +130,9 @@ fun BeatsScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    BeatsHeaderCard(state, viewModel)
-                    BeatsPromptConsole(state, viewModel)
-                    BeatsTransportDeck(state, telemetry, viewModel, onExportWav = { viewModel.exportWav(context) })
+                    BeatsHeaderCard(state, viewModel, ::tick)
+                    BeatsPromptConsole(state, viewModel, ::tick)
+                    BeatsTransportDeck(state, telemetry, viewModel, ::tick, onExportWav = { viewModel.exportWav(context) })
                 }
                 Column(
                     modifier = Modifier
@@ -145,6 +144,7 @@ fun BeatsScreen(
                         kit = state.activeKit,
                         telemetry = telemetry,
                         columns = 4,
+                        hapticsOn = hapticsOn,
                         onPadTap = { viewModel.triggerPad(it) }
                     )
                 }
@@ -157,16 +157,17 @@ fun BeatsScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                BeatsHeaderCard(state, viewModel)
+                BeatsHeaderCard(state, viewModel, ::tick)
                 BeatsErrorBanner(state.errorMessage, viewModel::dismissError)
-                BeatsTransportDeck(state, telemetry, viewModel, onExportWav = { viewModel.exportWav(context) })
+                BeatsTransportDeck(state, telemetry, viewModel, ::tick, onExportWav = { viewModel.exportWav(context) })
                 BeatsPadGrid(
                     kit = state.activeKit,
                     telemetry = telemetry,
                     columns = 2,
+                    hapticsOn = hapticsOn,
                     onPadTap = { viewModel.triggerPad(it) }
                 )
-                BeatsPromptConsole(state, viewModel)
+                BeatsPromptConsole(state, viewModel, ::tick)
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -189,14 +190,15 @@ fun BeatsScreen(
         ModalBottomSheet(
             onDismissRequest = { viewModel.setSequencerSheetVisible(false) },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = ConsoleSurface,
-            contentColor = InkPrimary
+            containerColor = p.surface,
+            contentColor = p.inkPrimary
         ) {
             StepSequencerSheetContent(
                 kit = state.activeKit,
                 currentStep = telemetry.currentStep,
-                onToggleStep = viewModel::toggleStep,
-                onClear = viewModel::clearPattern,
+                onToggleStep = { pad, step -> tick(); viewModel.toggleStep(pad, step) },
+                onRandomize = { tick(); viewModel.randomizePattern() },
+                onClear = { tick(); viewModel.clearPattern() },
                 onClose = { viewModel.setSequencerSheetVisible(false) }
             )
         }
@@ -206,12 +208,14 @@ fun BeatsScreen(
 @Composable
 private fun BeatsHeaderCard(
     state: BeatsUiState,
-    viewModel: BeatsViewModel
+    viewModel: BeatsViewModel,
+    onHapticTick: () -> Unit
 ) {
+    val p = PixelDeckTheme.palette
     Surface(
-        color = ConsoleSurface,
-        shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, ConsoleBezel),
+        color = p.surface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, p.bezel),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -227,19 +231,19 @@ private fun BeatsHeaderCard(
                         modifier = Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(if (state.isLoopPlaying) ArcadeMint else InkMuted)
+                            .background(if (state.isLoopPlaying) p.beatsAccent else p.inkMuted)
                     )
                     Text(
-                        text = state.activeKit.bitMode,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ArcadeMint
+                        text = "${state.activeKit.bitMode} · ${if (state.isLoopPlaying) "LIVE" else "READY"}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = p.beatsAccent
                     )
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = state.activeKit.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = InkPrimary,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.inkPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -247,34 +251,34 @@ private fun BeatsHeaderCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
-                    onClick = { viewModel.adjustBpm(-4) },
+                    onClick = { onHapticTick(); viewModel.adjustBpm(-4) },
                     modifier = Modifier.testTag("bpm_minus_button")
                 ) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease BPM", tint = InkSecondary)
+                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease BPM", tint = p.inkSecondary)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "${state.activeKit.bpm}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ArcadeMint
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = p.beatsAccent
                     )
                     Text(
                         text = "BPM",
                         style = MaterialTheme.typography.labelSmall,
-                        color = InkMuted
+                        color = p.inkMuted
                     )
                 }
                 IconButton(
-                    onClick = { viewModel.adjustBpm(4) },
+                    onClick = { onHapticTick(); viewModel.adjustBpm(4) },
                     modifier = Modifier.testTag("bpm_plus_button")
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Increase BPM", tint = InkSecondary)
+                    Icon(Icons.Rounded.Add, contentDescription = "Increase BPM", tint = p.inkSecondary)
                 }
                 FilledTonalIconButton(
-                    onClick = viewModel::saveCurrentKit,
+                    onClick = { onHapticTick(); viewModel.saveCurrentKit() },
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = ConsoleSurfaceElevated,
-                        contentColor = ArcadeMint
+                        containerColor = p.surfaceElevated,
+                        contentColor = p.beatsAccent
                     ),
                     modifier = Modifier.testTag("save_kit_button")
                 ) {
@@ -326,12 +330,16 @@ private fun BeatsTransportDeck(
     state: BeatsUiState,
     telemetry: PadTelemetry,
     viewModel: BeatsViewModel,
+    onHapticTick: () -> Unit,
     onExportWav: () -> Unit
 ) {
+    val p = PixelDeckTheme.palette
+    val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
+
     Surface(
-        color = ConsoleSurface,
-        shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, ConsoleBezel),
+        color = p.surface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, p.bezel),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -341,10 +349,10 @@ private fun BeatsTransportDeck(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
-                    onClick = viewModel::toggleLoop,
+                    onClick = { onHapticTick(); viewModel.toggleLoop() },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (state.isLoopPlaying) ArcadeMint else ConsoleSurfaceElevated,
-                        contentColor = if (state.isLoopPlaying) ConsoleWell else InkPrimary
+                        containerColor = if (state.isLoopPlaying) p.beatsAccent else p.surfaceElevated,
+                        contentColor = if (state.isLoopPlaying) onAccent else p.inkPrimary
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -362,9 +370,9 @@ private fun BeatsTransportDeck(
                 }
 
                 OutlinedButton(
-                    onClick = viewModel::stopAll,
+                    onClick = { onHapticTick(); viewModel.stopAll() },
                     shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ConsoleBezel),
+                    border = BorderStroke(1.dp, p.bezel),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("stop_playback_button")
@@ -372,16 +380,16 @@ private fun BeatsTransportDeck(
                     Icon(
                         Icons.Rounded.Stop,
                         contentDescription = stringResource(R.string.cd_stop),
-                        tint = InkSecondary,
+                        tint = p.inkSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
 
                 Button(
-                    onClick = viewModel::toggleRecording,
+                    onClick = { onHapticTick(); viewModel.toggleRecording() },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (telemetry.isRecording) StatusError else ConsoleSurfaceElevated,
-                        contentColor = if (telemetry.isRecording) Color.White else SynthCoral
+                        containerColor = if (telemetry.isRecording) p.error else p.surfaceElevated,
+                        contentColor = if (telemetry.isRecording) Color.White else p.coralAccent
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -410,27 +418,38 @@ private fun BeatsTransportDeck(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
-                    onClick = { viewModel.setSequencerSheetVisible(true) },
+                    onClick = { onHapticTick(); viewModel.setSequencerSheetVisible(true) },
                     shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ConsoleBezel),
+                    border = BorderStroke(1.dp, p.bezel),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("open_sequencer_button")
                 ) {
-                    Icon(Icons.Rounded.GridOn, contentDescription = null, tint = ArcadeMint, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.GridOn, contentDescription = null, tint = p.beatsAccent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("16-Step Grid", color = InkPrimary, maxLines = 1)
+                    Text("16-Step Grid", color = p.inkPrimary, maxLines = 1)
+                }
+
+                FilledTonalIconButton(
+                    onClick = { onHapticTick(); viewModel.randomizePattern() },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = p.surfaceElevated,
+                        contentColor = p.beatsAccent
+                    ),
+                    modifier = Modifier.testTag("beats_randomize_pattern_button")
+                ) {
+                    Icon(Icons.Rounded.Casino, contentDescription = "Randomize beat pattern")
                 }
 
                 Button(
-                    onClick = onExportWav,
+                    onClick = { onHapticTick(); onExportWav() },
                     enabled = telemetry.hasRecording && !state.isExportingWav,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SynthCoral,
-                        contentColor = ConsoleWell,
-                        disabledContainerColor = ConsoleSurfaceElevated,
-                        disabledContentColor = InkMuted
+                        containerColor = p.coralAccent,
+                        contentColor = onAccent,
+                        disabledContainerColor = p.surfaceElevated,
+                        disabledContentColor = p.inkMuted
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -439,7 +458,7 @@ private fun BeatsTransportDeck(
                         .testTag("export_wav_button")
                 ) {
                     if (state.isExportingWav) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ConsoleWell)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = onAccent)
                     } else {
                         Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.cd_export), modifier = Modifier.size(18.dp))
                     }
@@ -456,6 +475,7 @@ private fun BeatsPadGrid(
     kit: SynthKit,
     telemetry: PadTelemetry,
     columns: Int,
+    hapticsOn: Boolean,
     onPadTap: (Int) -> Unit
 ) {
     val rows = kit.pads.chunked(columns)
@@ -472,6 +492,7 @@ private fun BeatsPadGrid(
                         pad = pad,
                         columnLevels = colLevels,
                         peakLevel = peak,
+                        hapticsOn = hapticsOn,
                         onTap = { onPadTap(pad.index) },
                         modifier = Modifier.weight(1f)
                     )
@@ -486,9 +507,11 @@ private fun ArcadeSynthPadCard(
     pad: SynthPadConfig,
     columnLevels: FloatArray,
     peakLevel: Float,
+    hapticsOn: Boolean,
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val p = PixelDeckTheme.palette
     val accent = remember(pad.colorHex) { parseHexColor(pad.colorHex) }
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -503,25 +526,25 @@ private fun ArcadeSynthPadCard(
     Box(
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        accent.copy(alpha = 0.08f + glowAlpha * 0.25f),
-                        ConsoleWell
+                        accent.copy(alpha = (if (p.isDark) 0.10f else 0.12f) + glowAlpha * 0.25f),
+                        p.surface
                     )
                 )
             )
             .border(
-                width = if (peakLevel > 0.25f || isPressed) 1.5.dp else 1.dp,
-                color = if (peakLevel > 0.25f || isPressed) accent else ConsoleBezel,
-                shape = RoundedCornerShape(16.dp)
+                width = if (peakLevel > 0.25f || isPressed) 1.8.dp else 1.dp,
+                color = if (peakLevel > 0.25f || isPressed) accent else p.bezel,
+                shape = RoundedCornerShape(18.dp)
             )
             .clickable(
                 interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(color = accent)
+                indication = ripple(color = accent)
             ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (hapticsOn) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onTap()
             }
             .padding(10.dp)
@@ -536,15 +559,15 @@ private fun ArcadeSynthPadCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = pad.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = InkPrimary,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = p.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${pad.waveform.name.replace("_", " ")} · ${pad.baseFreqHz.toInt()}Hz",
                         style = MaterialTheme.typography.labelSmall,
-                        color = InkMuted,
+                        color = p.inkMuted,
                         maxLines = 1
                     )
                 }
@@ -552,18 +575,17 @@ private fun ArcadeSynthPadCard(
                     modifier = Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(if (peakLevel > 0.1f) accent else accent.copy(alpha = 0.3f))
+                        .background(if (peakLevel > 0.1f) accent else accent.copy(alpha = 0.35f))
                 )
             }
 
-            // Recessed 8x20 LED pixel-grid visualizer
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(92.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ConsoleWell)
-                    .border(1.dp, ConsoleBezel.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(p.well)
+                    .border(1.dp, p.bezel.copy(alpha = 0.7f), RoundedCornerShape(11.dp))
                     .padding(6.dp)
             ) {
                 PixelGridVisualizer(
@@ -578,12 +600,16 @@ private fun ArcadeSynthPadCard(
 @Composable
 private fun BeatsPromptConsole(
     state: BeatsUiState,
-    viewModel: BeatsViewModel
+    viewModel: BeatsViewModel,
+    onHapticTick: () -> Unit
 ) {
+    val p = PixelDeckTheme.palette
+    val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
+
     Surface(
-        color = ConsoleSurface,
-        shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, ConsoleBezel),
+        color = p.surface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, p.bezel),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -594,18 +620,20 @@ private fun BeatsPromptConsole(
             ) {
                 Text(
                     text = "AI Synth Kit Generator",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = InkPrimary
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.inkPrimary
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("8-BIT", "16-BIT").forEach { mode ->
                         FilterChip(
                             selected = state.selectedBitMode == mode,
-                            onClick = { viewModel.onBitModeSelected(mode) },
+                            onClick = { onHapticTick(); viewModel.onBitModeSelected(mode) },
                             label = { Text(mode, style = MaterialTheme.typography.labelSmall) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ArcadeMint.copy(alpha = 0.2f),
-                                selectedLabelColor = ArcadeMint
+                                containerColor = p.surfaceElevated,
+                                selectedContainerColor = p.beatsAccent.copy(alpha = 0.2f),
+                                selectedLabelColor = p.beatsAccent,
+                                labelColor = p.inkSecondary
                             ),
                             modifier = Modifier.testTag("bit_mode_$mode")
                         )
@@ -620,12 +648,12 @@ private fun BeatsPromptConsole(
                 placeholder = { Text("e.g. Haunted castle synth boss") },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ArcadeMint,
-                    unfocusedBorderColor = ConsoleBezel,
-                    focusedContainerColor = ConsoleWell,
-                    unfocusedContainerColor = ConsoleWell,
-                    focusedTextColor = InkPrimary,
-                    unfocusedTextColor = InkPrimary
+                    focusedBorderColor = p.beatsAccent,
+                    unfocusedBorderColor = p.bezel,
+                    focusedContainerColor = p.well,
+                    unfocusedContainerColor = p.well,
+                    focusedTextColor = p.inkPrimary,
+                    unfocusedTextColor = p.inkPrimary
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -641,24 +669,24 @@ private fun BeatsPromptConsole(
                 SynthKit.QUICK_MOOD_PROMPTS.forEach { preset ->
                     FilterChip(
                         selected = state.promptInput.equals(preset, ignoreCase = true),
-                        onClick = { viewModel.generateKit(preset) },
+                        onClick = { onHapticTick(); viewModel.generateKit(preset) },
                         label = { Text(preset, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = ConsoleSurfaceElevated,
-                            selectedContainerColor = ArcadeMint.copy(alpha = 0.2f),
-                            selectedLabelColor = ArcadeMint,
-                            labelColor = InkSecondary
+                            containerColor = p.surfaceElevated,
+                            selectedContainerColor = p.beatsAccent.copy(alpha = 0.2f),
+                            selectedLabelColor = p.beatsAccent,
+                            labelColor = p.inkSecondary
                         )
                     )
                 }
             }
 
             Button(
-                onClick = { viewModel.generateKit() },
+                onClick = { onHapticTick(); viewModel.generateKit() },
                 enabled = !state.isGeneratingKit,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ArcadeMint,
-                    contentColor = ConsoleWell
+                    containerColor = p.beatsAccent,
+                    contentColor = onAccent
                 ),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
@@ -670,7 +698,7 @@ private fun BeatsPromptConsole(
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = ConsoleWell
+                        color = onAccent
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("Synthesizing kit with Gemini...")
@@ -689,9 +717,11 @@ private fun StepSequencerSheetContent(
     kit: SynthKit,
     currentStep: Int,
     onToggleStep: (Int, Int) -> Unit,
+    onRandomize: () -> Unit,
     onClear: () -> Unit,
     onClose: () -> Unit
 ) {
+    val p = PixelDeckTheme.palette
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -704,16 +734,19 @@ private fun StepSequencerSheetContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text("16-Step Loop Sequencer", style = MaterialTheme.typography.titleLarge, color = InkPrimary)
-                Text("${kit.bpm} BPM · Tap cells to toggle hits", style = MaterialTheme.typography.bodySmall, color = InkMuted)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("16-Step Loop Sequencer", style = MaterialTheme.typography.titleLarge, color = p.inkPrimary)
+                Text("${kit.bpm} BPM · Tap cells to toggle hits", style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
             }
             Row {
+                IconButton(onClick = onRandomize) {
+                    Icon(Icons.Rounded.Casino, contentDescription = "Randomize pattern", tint = p.beatsAccent)
+                }
                 IconButton(onClick = onClear) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear pattern", tint = SynthCoral)
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear pattern", tint = p.coralAccent)
                 }
                 IconButton(onClick = onClose) {
-                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close), tint = InkSecondary)
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close), tint = p.inkSecondary)
                 }
             }
         }
@@ -747,13 +780,13 @@ private fun StepSequencerSheetContent(
                                 .background(
                                     when {
                                         active -> accent
-                                        sIdx % 4 == 0 -> ConsoleSurfaceElevated
-                                        else -> ConsoleWell
+                                        sIdx % 4 == 0 -> p.surfaceElevated
+                                        else -> p.well
                                     }
                                 )
                                 .border(
                                     width = if (isPlayhead) 2.dp else 1.dp,
-                                    color = if (isPlayhead) Color.White else ConsoleBezel,
+                                    color = if (isPlayhead) p.inkPrimary else p.bezel,
                                     shape = RoundedCornerShape(6.dp)
                                 )
                                 .clickable { onToggleStep(pIdx, sIdx) }

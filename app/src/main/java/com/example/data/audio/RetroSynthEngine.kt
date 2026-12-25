@@ -150,6 +150,8 @@ class RetroSynthEngine {
     private var loopPlaying = false
     @Volatile
     private var currentStepIndex = -1
+    @Volatile
+    private var masterVolume: Float = 0.85f
 
     private val _telemetry = MutableStateFlow(PadTelemetry())
     val telemetry: StateFlow<PadTelemetry> = _telemetry.asStateFlow()
@@ -160,6 +162,10 @@ class RetroSynthEngine {
         startAudioMixer()
         startTelemetryPump()
         startSequencerClock()
+    }
+
+    fun setMasterVolume(volume: Float) {
+        masterVolume = volume.coerceIn(0f, 1f)
     }
 
     fun updateKit(kit: SynthKit) {
@@ -345,8 +351,8 @@ class RetroSynthEngine {
                             val absS = kotlin.math.abs(s)
                             if (absS > framePeaks[idx]) framePeaks[idx] = absS
                         }
-                        // Soft clip
-                        val clamped = min(1f, max(-1f, mix * 0.65f))
+                        // Soft clip with live master volume
+                        val clamped = min(1f, max(-1f, mix * 0.65f * masterVolume))
                         pcmShorts[i] = (clamped * 32767f).toInt().toShort()
                     }
                     voices.removeAll { it.finished }

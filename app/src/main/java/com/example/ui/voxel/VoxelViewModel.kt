@@ -15,9 +15,11 @@ import com.example.data.local.StudioRepository
 import com.example.data.local.VoxelSceneEntity
 import com.example.data.model.VOXEL_STARTER_SAMPLES
 import com.example.data.model.VoxelAspectRatio
+import com.example.data.model.VoxelBox
 import com.example.data.model.VoxelLightingMood
 import com.example.data.model.VoxelRenderMode
 import com.example.data.model.VoxelStarterSample
+import com.example.data.prefs.StudioSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -45,16 +47,17 @@ data class VoxelUiState(
     val explodeAmount: Float = 0f,
     val isSynthesizingScene: Boolean = false,
     val streamedChars: Int = 0,
+    val boxes: List<VoxelBox> = emptyList(),
     val generatedHtml: String? = null,
     val sceneTitle: String = VOXEL_STARTER_SAMPLES.first().title,
     val sceneSummary: String? = null,
     val blockCount: Int = 0,
     val autoRotate: Boolean = true,
+    val showWireframe: Boolean = true,
     val isExpandedPreview: Boolean = false,
     val showCodeSheet: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
-    val webViewError: String? = null,
     val cameraResetNonce: Int = 0
 )
 
@@ -67,8 +70,22 @@ class VoxelViewModel(
     private val _uiState = MutableStateFlow(VoxelUiState())
     val uiState: StateFlow<VoxelUiState> = _uiState.asStateFlow()
 
+    private var appliedInitialDefaults = false
+
     init {
         selectStarterSample(VOXEL_STARTER_SAMPLES.first(), autoSculpt = true)
+    }
+
+    fun applySettingsDefaults(settings: StudioSettings) {
+        if (appliedInitialDefaults) return
+        appliedInitialDefaults = true
+        _uiState.update {
+            it.copy(
+                lightingMood = settings.defaultVoxelMood,
+                autoRotate = settings.voxelAutoRotateDefault,
+                showWireframe = settings.voxelWireframeDefault
+            )
+        }
     }
 
     fun onModeSelected(mode: VoxelRenderMode) {
@@ -87,7 +104,18 @@ class VoxelViewModel(
     }
 
     fun onLightingMoodSelected(mood: VoxelLightingMood) {
-        _uiState.update { it.copy(lightingMood = mood) }
+        _uiState.update { state ->
+            val updatedHtml = if (state.boxes.isNotEmpty()) {
+                VoxelSceneBuilder.buildInteractiveThreeJsHtml(
+                    boxes = state.boxes,
+                    mood = mood,
+                    title = state.sceneTitle
+                )
+            } else {
+                state.generatedHtml
+            }
+            state.copy(lightingMood = mood, generatedHtml = updatedHtml)
+        }
     }
 
     fun onExplodeChange(amount: Float) {
@@ -173,7 +201,7 @@ class VoxelViewModel(
                         referenceSourceLabel = "Uploaded photo",
                         sceneTitle = "Photo Voxel",
                         errorMessage = null,
-                        statusMessage = "Photo loaded & sculpted into 3D!"
+                        statusMessage = "Photo loaded & sculpted into 3D"
                     )
                 }
                 sculptFromReference(silent = true)
@@ -186,7 +214,7 @@ class VoxelViewModel(
         }
     }
 
-    /** Instant 100%-free on-device photo-to-3D voxel sculpture. */
+    /** Instant on-device photo-to-3D voxel sculpture. */
     fun sculptFromReference(silent: Boolean = false) {
         val s = _uiState.value
         val bitmap = s.referenceBitmap ?: run {
@@ -211,19 +239,19 @@ class VoxelViewModel(
             }
             _uiState.update {
                 it.copy(
+                    boxes = boxes,
                     generatedHtml = html,
                     blockCount = boxes.size,
                     sceneSummary = "On-device ${s.sculptGridSize}×${s.sculptGridSize} heightmap sculpture",
                     explodeAmount = 0f,
-                    webViewError = null,
                     errorMessage = null,
-                    statusMessage = if (silent) it.statusMessage else "Sculpted ${boxes.size} voxels locally (instant & free)!"
+                    statusMessage = if (silent) it.statusMessage else "Sculpted ${boxes.size} voxel blocks locally"
                 )
             }
         }
     }
 
-    /** Free-tier Gemini JSON diorama architect rendered by our local Three.js engine. */
+    /** Gemini structured JSON diorama blueprint rendered natively at 60fps. */
     fun buildAiDiorama() {
         val state = _uiState.value
         val prompt = state.promptInput.trim()
@@ -238,7 +266,6 @@ class VoxelViewModel(
                     isSynthesizingScene = true,
                     streamedChars = 0,
                     errorMessage = null,
-                    webViewError = null,
                     statusMessage = null
                 )
             }
@@ -250,6 +277,9 @@ class VoxelViewModel(
                         _uiState.update { it.copy(streamedChars = count) }
                     }
                 )
+                if (blueprint.boxes.isEmpty()) {
+                    throw IllegalStateException("AI returned an empty scene blueprint. Try a different prompt.")
+                }
                 val html = withContext(Dispatchers.Default) {
                     VoxelSceneBuilder.buildInteractiveThreeJsHtml(
                         boxes = blueprint.boxes,
@@ -259,6 +289,7 @@ class VoxelViewModel(
                 }
                 _uiState.update {
                     it.copy(
+                        boxes = blueprint.boxes,
                         generatedHtml = html,
                         sceneTitle = blueprint.title,
                         sceneSummary = blueprint.summary,
@@ -266,8 +297,8 @@ class VoxelViewModel(
                         blockCount = blueprint.boxes.size,
                         explodeAmount = 0f,
                         isSynthesizingScene = false,
-                        autoRotate = true,
-                        statusMessage = "Built \"${blueprint.title}\" (${blueprint.boxes.size} voxel blocks)!"
+                        cameraResetNonce = it.cameraResetNonce + 1,
+                        statusMessage = "Built \"${blueprint.title}\" (${blueprint.boxes.size} blocks)"
                     )
                 }
             } catch (e: TimeoutCancellationException) {
@@ -286,7 +317,7 @@ class VoxelViewModel(
                 _uiState.update {
                     it.copy(
                         isSynthesizingScene = false,
-                        errorMessage = "${e::class.simpleName}: $detail"
+                        errorMessage = detail
                     )
                 }
             }
@@ -295,6 +326,10 @@ class VoxelViewModel(
 
     fun toggleAutoRotate() {
         _uiState.update { it.copy(autoRotate = !it.autoRotate) }
+    }
+
+    fun toggleWireframe() {
+        _uiState.update { it.copy(showWireframe = !it.showWireframe) }
     }
 
     fun triggerCameraReset() {
@@ -307,10 +342,6 @@ class VoxelViewModel(
 
     fun setCodeSheetVisible(visible: Boolean) {
         _uiState.update { it.copy(showCodeSheet = visible) }
-    }
-
-    fun onWebViewError(message: String?) {
-        _uiState.update { it.copy(webViewError = message) }
     }
 
     fun saveCurrentScene() {
@@ -326,7 +357,7 @@ class VoxelViewModel(
                     voxelHtml = html
                 )
             }.onSuccess {
-                _uiState.update { it.copy(statusMessage = "Saved \"${s.sceneTitle}\" to local vault") }
+                _uiState.update { it.copy(statusMessage = "Saved \"${s.sceneTitle}\" to Vault") }
             }.onFailure { e ->
                 Log.e(TAG, "Failed saving voxel scene", e)
                 _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Could not save voxel scene.") }
@@ -337,6 +368,18 @@ class VoxelViewModel(
     fun loadSavedScene(entity: VoxelSceneEntity) {
         viewModelScope.launch {
             val bmp = repository.loadVoxelBitmap(entity.referenceImagePath)
+            val parsedBoxes = withContext(Dispatchers.Default) {
+                VoxelSceneBuilder.parseBoxesFromHtml(entity.voxelHtml)
+            }
+            val finalBoxes = if (parsedBoxes.isNotEmpty()) {
+                parsedBoxes
+            } else if (bmp != null) {
+                withContext(Dispatchers.Default) {
+                    VoxelSceneBuilder.buildPhotoSculptBoxes(bmp, gridSize = 18, maxReliefHeight = 6)
+                }
+            } else {
+                emptyList()
+            }
             _uiState.update {
                 it.copy(
                     promptInput = entity.prompt,
@@ -345,12 +388,13 @@ class VoxelViewModel(
                     referenceSourceLabel = "Saved: ${entity.title}",
                     sceneTitle = entity.title,
                     sceneSummary = entity.prompt,
+                    boxes = finalBoxes,
+                    blockCount = finalBoxes.size,
                     generatedHtml = entity.voxelHtml,
                     explodeAmount = 0f,
-                    autoRotate = true,
+                    cameraResetNonce = it.cameraResetNonce + 1,
                     errorMessage = null,
-                    webViewError = null,
-                    statusMessage = "Loaded voxel scene \"${entity.title}\""
+                    statusMessage = "Loaded \"${entity.title}\""
                 )
             }
         }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 private const val TAG = "BeatsViewModel"
 
@@ -46,8 +47,18 @@ class BeatsViewModel(
 
     val telemetry: StateFlow<PadTelemetry> = synthEngine.telemetry
 
+    private var appliedInitialDefaults = false
+
     init {
         synthEngine.updateKit(_uiState.value.activeKit)
+    }
+
+    fun applyDefaultBitMode(mode: String) {
+        if (appliedInitialDefaults) return
+        appliedInitialDefaults = true
+        if (mode == "8-BIT" || mode == "16-BIT") {
+            onBitModeSelected(mode)
+        }
     }
 
     fun onPromptChange(value: String) {
@@ -115,6 +126,27 @@ class BeatsViewModel(
             val updated = state.activeKit.copy(pattern = List(8) { List(16) { false } })
             synthEngine.updateKit(updated)
             state.copy(activeKit = updated)
+        }
+    }
+
+    fun randomizePattern() {
+        _uiState.update { state ->
+            val newPattern = List(8) { pIdx ->
+                val density = when (pIdx) {
+                    0 -> 0.28f // kick-ish
+                    1 -> 0.18f // snare-ish
+                    2 -> 0.45f // hat-ish
+                    else -> 0.20f
+                }
+                List(16) { sIdx ->
+                    if (pIdx == 0 && sIdx % 4 == 0) Random.nextFloat() < 0.78f
+                    else if (pIdx == 1 && (sIdx == 4 || sIdx == 12)) Random.nextFloat() < 0.85f
+                    else Random.nextFloat() < density
+                }
+            }
+            val updated = state.activeKit.copy(pattern = newPattern)
+            synthEngine.updateKit(updated)
+            state.copy(activeKit = updated, statusMessage = "Shuffled 16-step beat pattern")
         }
     }
 

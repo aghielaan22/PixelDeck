@@ -5,11 +5,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.prefs.StudioSettings
 import com.example.di.AppContainer
 import com.example.ui.PixelDeckApp
 import com.example.ui.theme.PixelDeckTheme
+import com.example.ui.theme.paletteFor
 
 class MainActivity : ComponentActivity() {
     private lateinit var appContainer: AppContainer
@@ -20,18 +24,33 @@ class MainActivity : ComponentActivity() {
         // STEP 1: Configure Firebase App Check with launch intent before UI, ViewModels, or Firebase calls.
         configureAppCheck(this, intent)
 
-        // STEP 2: Enable edge-to-edge dark studio bars
-        val darkBar = Color(0xFF0E1014).toArgb()
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(darkBar),
-            navigationBarStyle = SystemBarStyle.dark(darkBar)
-        )
+        // STEP 2: Enable edge-to-edge immediately before composing.
+        enableEdgeToEdge()
 
         appContainer = AppContainer(applicationContext)
 
         setContent {
-            PixelDeckTheme {
-                PixelDeckApp(container = appContainer)
+            val settings by appContainer.settingsRepository.settings
+                .collectAsStateWithLifecycle(initialValue = StudioSettings())
+            val palette = paletteFor(settings.themePreset, settings.accentChoice)
+            val barColor = palette.surface.toArgb()
+
+            LaunchedEffect(palette.isDark, barColor) {
+                if (palette.isDark) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(barColor),
+                        navigationBarStyle = SystemBarStyle.dark(barColor)
+                    )
+                } else {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.light(barColor, barColor),
+                        navigationBarStyle = SystemBarStyle.light(barColor, barColor)
+                    )
+                }
+            }
+
+            PixelDeckTheme(settings = settings) {
+                PixelDeckApp(container = appContainer, settings = settings)
             }
         }
     }

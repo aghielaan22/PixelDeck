@@ -10,7 +10,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import com.example.data.audio.VIZ_COLS
 import com.example.data.audio.VIZ_ROWS
-import com.example.ui.theme.ConsoleSurface
+import com.example.ui.theme.PixelDeckTheme
 import kotlin.math.roundToInt
 
 /**
@@ -22,8 +22,9 @@ fun PixelGridVisualizer(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val dimCell = ConsoleSurface.copy(alpha = 0.6f)
-    val peakCell = Color.White.copy(alpha = 0.92f)
+    val p = PixelDeckTheme.palette
+    val dimCell = p.surfaceElevated.copy(alpha = if (p.isDark) 0.52f else 0.75f)
+    val peakCell = if (p.isDark) Color.White.copy(alpha = 0.94f) else p.inkPrimary
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val gapX = size.width * 0.035f
@@ -38,7 +39,6 @@ fun PixelGridVisualizer(
             val x = col * (cellW + gapX)
 
             for (row in 0 until VIZ_ROWS) {
-                // Draw bottom-to-top so low indices sit at the base of the pad
                 val fromBottom = (VIZ_ROWS - 1) - row
                 val y = row * (cellH + gapY)
                 val color = when {

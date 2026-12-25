@@ -9,6 +9,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+data class VaultSnapshot(
+    val kits: List<SynthKitEntity>,
+    val mosaics: List<MosaicPresetEntity>,
+    val voxels: List<VoxelSceneEntity>
+)
+
 class StudioRepository(
     private val context: Context,
     private val dao: StudioDao
@@ -16,6 +22,14 @@ class StudioRepository(
     val synthKits: Flow<List<SynthKitEntity>> = dao.observeSynthKits()
     val mosaicPresets: Flow<List<MosaicPresetEntity>> = dao.observeMosaicPresets()
     val voxelScenes: Flow<List<VoxelSceneEntity>> = dao.observeVoxelScenes()
+
+    suspend fun fetchSnapshot(): VaultSnapshot = withContext(Dispatchers.IO) {
+        VaultSnapshot(
+            kits = dao.getAllSynthKits(),
+            mosaics = dao.getAllMosaicPresets(),
+            voxels = dao.getAllVoxelScenes()
+        )
+    }
 
     suspend fun saveSynthKit(entity: SynthKitEntity): Long = dao.insertSynthKit(entity)
     suspend fun deleteSynthKit(id: Long) = dao.deleteSynthKit(id)
@@ -54,6 +68,15 @@ class StudioRepository(
             withContext(Dispatchers.IO) {
                 runCatching { File(entity.referenceImagePath).delete() }
             }
+        }
+    }
+
+    suspend fun clearAllCreations() = withContext(Dispatchers.IO) {
+        dao.clearSynthKits()
+        dao.clearMosaicPresets()
+        dao.clearVoxelScenes()
+        runCatching {
+            File(context.filesDir, "voxel_refs").deleteRecursively()
         }
     }
 

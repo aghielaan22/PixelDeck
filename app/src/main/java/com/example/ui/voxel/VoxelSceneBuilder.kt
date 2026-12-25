@@ -10,10 +10,10 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Local 100%-free 3D voxel engine:
+ * Local on-device 3D voxel engine:
  * - Converts any Bitmap (photo, starter art, or Mosaic Stamp poster) into a height-extruded 3D voxel sculpture.
- * - Compiles any [VoxelBox] list (either from Photo Sculpt or Gemini's free-tier JSON blueprint)
- *   into a self-contained, bug-free interactive HTML/Three.js scene with live lighting & explode controls.
+ * - Compiles any [VoxelBox] list (either from Photo Sculpt or Gemini's JSON blueprint)
+ *   into a self-contained interactive HTML/Three.js scene with live lighting & explode controls.
  */
 object VoxelSceneBuilder {
 
@@ -289,4 +289,36 @@ object VoxelSceneBuilder {
 </html>
         """.trimIndent()
     }
+
+    fun parseBoxesFromHtml(html: String): List<VoxelBox> {
+        return runCatching {
+            val marker = "const DATA = "
+            val start = html.indexOf(marker)
+            if (start == -1) return emptyList()
+            val jsonStart = html.indexOf('[', start)
+            if (jsonStart == -1) return emptyList()
+            val jsonEnd = html.indexOf("];", jsonStart)
+            if (jsonEnd == -1) return emptyList()
+            val raw = html.substring(jsonStart, jsonEnd + 1)
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        VoxelBox(
+                            x = o.optInt("x", 0),
+                            y = o.optInt("y", 0),
+                            z = o.optInt("z", 0),
+                            w = o.optInt("w", 1).coerceAtLeast(1),
+                            h = o.optInt("h", 1).coerceAtLeast(1),
+                            d = o.optInt("d", 1).coerceAtLeast(1),
+                            colorHex = o.optString("c", "#5B9DFF"),
+                            glow = o.optBoolean("g", false)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
 }
+

@@ -44,8 +44,16 @@ class MosaicViewModel(
     private val _uiState = MutableStateFlow(MosaicUiState())
     val uiState: StateFlow<MosaicUiState> = _uiState.asStateFlow()
 
+    private var appliedInitialDefaults = false
+
     init {
         regenerate()
+    }
+
+    fun applyDefaultPerforated(enabled: Boolean) {
+        if (appliedInitialDefaults) return
+        appliedInitialDefaults = true
+        _uiState.update { it.copy(perforatedBorders = enabled) }
     }
 
     private fun regenerate(state: MosaicUiState = _uiState.value) {

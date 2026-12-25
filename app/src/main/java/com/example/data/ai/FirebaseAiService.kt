@@ -46,8 +46,7 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 )
 
 /**
- * Free-tier Firebase AI Logic service.
- * Uses only general-use Gemini models (no Blaze billing or paid image-gen models required).
+ * Firebase AI Logic service using general-use Gemini models for structured JSON synthesis.
  */
 class FirebaseAiService {
 
@@ -281,8 +280,8 @@ class FirebaseAiService {
     }
 
     /**
-     * Generates a compact structured JSON 3D voxel blueprint using free-tier Gemini models.
-     * Much faster, smaller, and far more reliable than streaming raw HTML/Three.js code.
+     * Generates a compact structured JSON 3D voxel blueprint using Gemini models.
+     * Faster, smaller, and far more reliable than streaming raw HTML/Three.js code.
      */
     suspend fun generateVoxelBlueprint(
         prompt: String,
