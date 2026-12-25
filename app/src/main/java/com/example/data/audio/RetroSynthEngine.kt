@@ -1,0 +1,443 @@
+package com.example.data.audio
+
+import android.content.ContentValues
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Log
+import com.example.data.model.SynthKit
+import com.example.data.model.SynthPadConfig
+import com.example.data.model.SynthWaveform
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.PI
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.random.Random
+
+private const val TAG = "RetroSynthEngine"
+private const val SAMPLE_RATE = 44100
+private const val BUFFER_FRAMES = 512
+const val VIZ_COLS = 8
+const val VIZ_ROWS = 20
+
+data class PadTelemetry(
+    val levels: List<Float> = List(8) { 0f },
+    /** Flattened 8 pads x 8 columns (0f..1f height bars normalized to 20 pixel rows). */
+    val columns: List<FloatArray> = List(8) { FloatArray(VIZ_COLS) },
+    val isRecording: Boolean = false,
+    val recordedSeconds: Float = 0f,
+    val hasRecording: Boolean = false,
+    val currentStep: Int = -1
+)
+
+private class ActiveVoice(
+    val pad: SynthPadConfig,
+    val isEightBit: Boolean
+) {
+    var sampleIndex: Int = 0
+    val totalSamples: Int = max(
+        (SAMPLE_RATE * ((pad.attackMs + pad.decayMs) / 1000f)).toInt(),
+        512
+    )
+    val attackSamples: Int = max((SAMPLE_RATE * (pad.attackMs / 1000f)).toInt(), 16)
+    var phase: Double = 0.0
+    var modPhase: Double = 0.0
+    var lastCrushedSample: Float = 0f
+    var crushCounter: Int = 0
+    var peak: Float = 0f
+    var finished: Boolean = false
+
+    fun nextSample(): Float {
+        if (sampleIndex >= totalSamples) {
+            finished = true
+            return 0f
+        }
+        val progress = sampleIndex.toFloat() / totalSamples.toFloat()
+        val freq = pad.baseFreqHz + (pad.endFreqHz - pad.baseFreqHz) * progress.pow(0.75f)
+        val env = if (sampleIndex < attackSamples) {
+            sampleIndex.toFloat() / attackSamples.toFloat()
+        } else {
+            val decayProg = (sampleIndex - attackSamples).toFloat() / max(1, totalSamples - attackSamples)
+            (1f - decayProg).pow(if (isEightBit) 1.55f else 1.85f)
+        }
+
+        val phaseInc = freq / SAMPLE_RATE.toDouble()
+        phase += phaseInc
+        if (phase >= 1.0) phase -= 1.0
+
+        val tone = when (pad.waveform) {
+            SynthWaveform.SQUARE -> if (phase < 0.5) 1f else -1f
+            SynthWaveform.PULSE -> if (phase < 0.25) 1f else -1f
+            SynthWaveform.TRIANGLE -> (1f - 4f * kotlin.math.abs((phase - 0.5).toFloat()))
+            SynthWaveform.SAW -> (2f * phase.toFloat() - 1f)
+            SynthWaveform.NOISE -> (Random.nextFloat() * 2f - 1f)
+            SynthWaveform.FM_BLIP -> {
+                modPhase += (freq * 2.5) / SAMPLE_RATE.toDouble()
+                if (modPhase >= 1.0) modPhase -= 1.0
+                val mod = sin(modPhase * 2.0 * PI) * 1.4
+                sin((phase * 2.0 * PI) + mod).toFloat()
+            }
+        }
+
+        val noise = if (pad.noiseMix > 0.01f && pad.waveform != SynthWaveform.NOISE) {
+            (Random.nextFloat() * 2f - 1f) * pad.noiseMix
+        } else {
+            0f
+        }
+
+        var sample = (tone * (1f - pad.noiseMix * 0.45f) + noise) * env * pad.gain
+
+        // Apply bitcrush & sample-rate hold for authentic retro arcade grit
+        val crushFactor = if (isEightBit) max(pad.bitCrush, 0.35f) else pad.bitCrush * 0.7f
+        val holdSteps = (1 + (crushFactor * 10f).toInt())
+        if (crushCounter % holdSteps == 0) {
+            val levels = if (isEightBit) {
+                12f + (1f - crushFactor) * 40f
+            } else {
+                48f + (1f - crushFactor) * 180f
+            }
+            lastCrushedSample = floor(sample * levels) / levels
+        }
+        crushCounter++
+        sample = lastCrushedSample
+
+        sampleIndex++
+        val absSample = kotlin.math.abs(sample)
+        if (absSample > peak) peak = absSample
+        return sample
+    }
+}
+
+class RetroSynthEngine {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val voices = CopyOnWriteArrayList<ActiveVoice>()
+    private val padPeaks = FloatArray(8)
+    private val vizHistory = Array(8) { FloatArray(VIZ_COLS) }
+    private val recordLock = Any()
+    private var recordingBuffer: ByteArrayOutputStream? = null
+
+    @Volatile
+    private var isRunning = true
+    @Volatile
+    private var isRecordingFlag = false
+    @Volatile
+    private var recordedSamplesCount: Long = 0L
+    @Volatile
+    private var lastRecordedPcm: ByteArray? = null
+
+    @Volatile
+    private var activeKit: SynthKit = SynthKit.defaultArcadeKit()
+    @Volatile
+    private var loopPlaying = false
+    @Volatile
+    private var currentStepIndex = -1
+
+    private val _telemetry = MutableStateFlow(PadTelemetry())
+    val telemetry: StateFlow<PadTelemetry> = _telemetry.asStateFlow()
+
+    private var audioTrack: AudioTrack? = null
+
+    init {
+        startAudioMixer()
+        startTelemetryPump()
+        startSequencerClock()
+    }
+
+    fun updateKit(kit: SynthKit) {
+        activeKit = kit
+    }
+
+    fun setLoopPlaying(playing: Boolean) {
+        loopPlaying = playing
+        if (!playing) {
+            currentStepIndex = -1
+        }
+    }
+
+    fun stopAll() {
+        loopPlaying = false
+        currentStepIndex = -1
+        voices.clear()
+        if (isRecordingFlag) {
+            stopRecording()
+        }
+        for (i in 0 until 8) {
+            padPeaks[i] = 0f
+        }
+    }
+
+    fun triggerPad(padIndex: Int) {
+        val kit = activeKit
+        val pad = kit.pads.getOrNull(padIndex) ?: return
+        val isEightBit = kit.bitMode.contains("8")
+        // Cap simultaneous voices per pad to keep mix crisp
+        if (voices.size > 20) {
+            voices.removeAt(0)
+        }
+        voices.add(ActiveVoice(pad, isEightBit))
+        padPeaks[padIndex] = max(padPeaks[padIndex], 0.96f)
+    }
+
+    fun toggleRecording(): Boolean {
+        return if (isRecordingFlag) {
+            stopRecording()
+            false
+        } else {
+            startRecording()
+            true
+        }
+    }
+
+    private fun startRecording() {
+        synchronized(recordLock) {
+            recordingBuffer = ByteArrayOutputStream(SAMPLE_RATE * 2 * 10)
+            recordedSamplesCount = 0L
+            isRecordingFlag = true
+        }
+    }
+
+    private fun stopRecording() {
+        synchronized(recordLock) {
+            isRecordingFlag = false
+            val bytes = recordingBuffer?.toByteArray()
+            if (bytes != null && bytes.isNotEmpty()) {
+                lastRecordedPcm = bytes
+            }
+            recordingBuffer = null
+        }
+    }
+
+    suspend fun exportWavToMediaStore(context: Context, kitName: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            val pcmData = synchronized(recordLock) {
+                if (isRecordingFlag) {
+                    val live = recordingBuffer?.toByteArray()
+                    if (live != null && live.isNotEmpty()) live else lastRecordedPcm
+                } else {
+                    lastRecordedPcm
+                }
+            } ?: return@withContext Result.failure(
+                IllegalStateException("Record a take first before exporting WAV audio.")
+            )
+
+            runCatching {
+                val safeName = kitName.lowercase()
+                    .replace(Regex("[^a-z0-9]+"), "_")
+                    .trim('_')
+                    .ifBlank { "pixeldeck_take" }
+                val fileName = "${safeName}_${System.currentTimeMillis()}.wav"
+
+                val wavBytes = wrapPcmAsWav(pcmData)
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/PixelDeck")
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                }
+                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                }
+                val uri = resolver.insert(collection, values)
+                    ?: error("Could not create MediaStore WAV entry.")
+                resolver.openOutputStream(uri)?.use { out ->
+                    out.write(wavBytes)
+                } ?: error("Could not open WAV output stream.")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    values.clear()
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                }
+                fileName
+            }
+        }
+
+    private fun wrapPcmAsWav(pcmData: ByteArray): ByteArray {
+        val totalDataLen = pcmData.size + 36
+        val byteRate = SAMPLE_RATE * 2 // mono 16-bit
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(totalDataLen)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16) // PCM chunk size
+            putShort(1.toShort()) // AudioFormat PCM
+            putShort(1.toShort()) // Mono
+            putInt(SAMPLE_RATE)
+            putInt(byteRate)
+            putShort(2.toShort()) // Block align
+            putShort(16.toShort()) // Bits per sample
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(pcmData.size)
+        }.array()
+        return header + pcmData
+    }
+
+    private fun startAudioMixer() {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val minBufBytes = AudioTrack.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(max(minBufBytes, BUFFER_FRAMES * 4))
+                    .build()
+                audioTrack = track
+                track.play()
+
+                val pcmShorts = ShortArray(BUFFER_FRAMES)
+                val byteBuf = ByteBuffer.allocate(BUFFER_FRAMES * 2).order(ByteOrder.LITTLE_ENDIAN)
+
+                while (isRunning) {
+                    val active = voices.toList()
+                    if (active.isEmpty() && !isRecordingFlag) {
+                        pcmShorts.fill(0)
+                        track.write(pcmShorts, 0, BUFFER_FRAMES)
+                        continue
+                    }
+
+                    val framePeaks = FloatArray(8)
+                    for (i in 0 until BUFFER_FRAMES) {
+                        var mix = 0f
+                        for (v in active) {
+                            val s = v.nextSample()
+                            mix += s
+                            val idx = v.pad.index.coerceIn(0, 7)
+                            val absS = kotlin.math.abs(s)
+                            if (absS > framePeaks[idx]) framePeaks[idx] = absS
+                        }
+                        // Soft clip
+                        val clamped = min(1f, max(-1f, mix * 0.65f))
+                        pcmShorts[i] = (clamped * 32767f).toInt().toShort()
+                    }
+                    voices.removeAll { it.finished }
+                    for (p in 0 until 8) {
+                        if (framePeaks[p] > padPeaks[p]) {
+                            padPeaks[p] = min(1f, framePeaks[p] * 1.25f)
+                        }
+                    }
+
+                    track.write(pcmShorts, 0, BUFFER_FRAMES)
+
+                    if (isRecordingFlag) {
+                        byteBuf.clear()
+                        for (s in pcmShorts) {
+                            byteBuf.putShort(s)
+                        }
+                        synchronized(recordLock) {
+                            recordingBuffer?.write(byteBuf.array(), 0, BUFFER_FRAMES * 2)
+                            recordedSamplesCount += BUFFER_FRAMES
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "AudioTrack mixer error", e)
+            }
+        }
+    }
+
+    private fun startTelemetryPump() {
+        scope.launch {
+            while (isRunning) {
+                val levels = List(8) { p ->
+                    val current = padPeaks[p]
+                    padPeaks[p] = (current * 0.78f).let { if (it < 0.015f) 0f else it }
+                    val hist = vizHistory[p]
+                    // Shift columns slightly and inject fresh harmonic energy at center/right
+                    for (c in 0 until VIZ_COLS - 1) {
+                        hist[c] = (hist[c] * 0.55f + hist[c + 1] * 0.45f)
+                    }
+                    val jitter = if (current > 0.04f) (0.72f + Random.nextFloat() * 0.42f) else 0f
+                    hist[VIZ_COLS - 1] = min(1f, current * jitter)
+                    // Make symmetric-ish lively bars when active
+                    val avg = current
+                    for (c in 0 until VIZ_COLS) {
+                        val centerWeight = 1f - kotlin.math.abs((c - 3.5f) / 4.5f) * 0.35f
+                        val wave = if (avg > 0.03f) (0.65f + Random.nextFloat() * 0.5f) * avg * centerWeight else hist[c] * 0.72f
+                        hist[c] = min(1f, max(hist[c] * 0.65f, wave)).let { if (it < 0.02f) 0f else it }
+                    }
+                    current
+                }
+                _telemetry.value = PadTelemetry(
+                    levels = levels,
+                    columns = vizHistory.map { it.copyOf() },
+                    isRecording = isRecordingFlag,
+                    recordedSeconds = recordedSamplesCount.toFloat() / SAMPLE_RATE.toFloat(),
+                    hasRecording = lastRecordedPcm != null || recordedSamplesCount > 0L,
+                    currentStep = currentStepIndex
+                )
+                delay(42L)
+            }
+        }
+    }
+
+    private fun startSequencerClock() {
+        scope.launch {
+            while (isRunning) {
+                if (!loopPlaying) {
+                    delay(40L)
+                    continue
+                }
+                val kit = activeKit
+                val nextStep = (currentStepIndex + 1) % 16
+                currentStepIndex = nextStep
+                kit.pattern.forEachIndexed { padIndex, row ->
+                    if (row.getOrNull(nextStep) == true) {
+                        triggerPad(padIndex)
+                    }
+                }
+                val sixteenthMs = (60_000L / kit.bpm.coerceIn(70, 190)) / 4L
+                delay(sixteenthMs.coerceAtLeast(65L))
+            }
+        }
+    }
+
+    fun release() {
+        isRunning = false
+        loopPlaying = false
+        runCatching {
+            audioTrack?.stop()
+            audioTrack?.release()
+        }
+        audioTrack = null
+    }
+}

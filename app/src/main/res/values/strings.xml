@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">PixelDeck</string>
+    <string name="nav_hub">Hub</string>
+    <string name="nav_beats">Beats</string>
+    <string name="nav_mosaic">Mosaic</string>
+    <string name="nav_voxel">Voxel</string>
+    <string name="hub_tagline">Tactile Creative Console</string>
+    <string name="hub_hero_subtitle">Three AI &amp; procedural studios in one pocket rack. Synthesize arcade kits, stamp generative posters, and turn art into 3D voxels.</string>
+    <string name="hub_saved_vault">Saved Vault</string>
+    <string name="hub_vault_empty">Your local studio vault is empty. Save a synth kit, mosaic poster, or voxel scene to see it here.</string>
+    <string name="studio_beats_title">Arcade Beats</string>
+    <string name="studio_beats_desc">AI-crafted 8-bit &amp; 16-bit synth kits with live 8×20 pixel visualizers and WAV export.</string>
+    <string name="studio_mosaic_title">Mosaic Stamps</string>
+    <string name="studio_mosaic_desc">Seedable mid-century stamp grids with tile locking, detail inspection &amp; PNG poster export.</string>
+    <string name="studio_voxel_title">Voxel Studio</string>
+    <string name="studio_voxel_desc">Transform photos or AI concept art into interactive 3D Three.js voxel dioramas.</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_delete">Delete</string>
+    <string name="cd_lock_tile">Toggle tile lock</string>
+    <string name="cd_shuffle">Shuffle seed</string>
+    <string name="cd_export">Export</string>
+    <string name="cd_save">Save to vault</string>
+    <string name="cd_record">Record audio take</string>
+    <string name="cd_play_loop">Play or pause loop</string>
+    <string name="cd_stop">Stop playback</string>
+    <string name="cd_reset_camera">Reset 3D camera</string>
+    <string name="cd_auto_rotate">Toggle auto-rotate</string>
+    <string name="cd_inspect_code">Inspect HTML code</string>
+    <string name="cd_copy_code">Copy HTML code</string>
+    <string name="cd_fullscreen">Toggle expanded preview</string>
+    <string name="cd_upload_photo">Upload photo from device</string>
+    <string name="cd_hub_banner">PixelDeck hardware studio console banner</string>
+</resources>

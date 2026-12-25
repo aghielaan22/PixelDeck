@@ -1,0 +1,6 @@
+{
+  "name": "PixelDeck",
+  "description": "A tactile dark creative studio super app featuring an AI retro arcade beat maker with live 8x20 pixel visualizers, a seedable mid-century mosaic stamp workstation, and an image-to-voxel 3D scene studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
