@@ -31,6 +31,7 @@ data class BeatsUiState(
     val isLoopPlaying: Boolean = false,
     val isGeneratingKit: Boolean = false,
     val isExportingWav: Boolean = false,
+    val isExportingSongWav: Boolean = false,
     val showSequencerSheet: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null
@@ -48,6 +49,7 @@ class BeatsViewModel(
     val telemetry: StateFlow<PadTelemetry> = synthEngine.telemetry
 
     private var appliedInitialDefaults = false
+    private val tapTimestamps = ArrayDeque<Long>()
 
     init {
         synthEngine.updateKit(_uiState.value.activeKit)
@@ -108,6 +110,104 @@ class BeatsViewModel(
         }
     }
 
+    fun tapTempo() {
+        val now = System.currentTimeMillis()
+        if (tapTimestamps.isNotEmpty() && now - tapTimestamps.last() > 2200L) {
+            tapTimestamps.clear()
+        }
+        tapTimestamps.addLast(now)
+        while (tapTimestamps.size > 5) {
+            tapTimestamps.removeFirst()
+        }
+        if (tapTimestamps.size >= 2) {
+            val intervals = tapTimestamps.zipWithNext { a, b -> b - a }
+            val avgMs = intervals.average()
+            val bpm = (60_000.0 / avgMs).toInt().coerceIn(70, 190)
+            _uiState.update { state ->
+                val updated = state.activeKit.copy(bpm = bpm)
+                synthEngine.updateKit(updated)
+                state.copy(activeKit = updated)
+            }
+        }
+    }
+
+    fun onSwingChange(swing: Float) {
+        _uiState.update { state ->
+            val updated = state.activeKit.copy(swing = swing.coerceIn(0f, 0.42f))
+            synthEngine.updateKit(updated)
+            state.copy(activeKit = updated)
+        }
+    }
+
+    // Pattern Banks A / B / C / D
+    fun selectBank(bankIndex: Int) {
+        _uiState.update { state ->
+            val updated = state.activeKit.withActiveBank(bankIndex)
+            synthEngine.updateKit(updated)
+            state.copy(activeKit = updated)
+        }
+    }
+
+    fun copyActiveBankToNext() {
+        _uiState.update { state ->
+            val cur = state.activeKit.activeBankIndex.coerceIn(0, 3)
+            val target = (cur + 1) % 4
+            val banks = SynthKit.ensureFourBanks(state.activeKit.banks, state.activeKit.pattern).toMutableList()
+            banks[target] = state.activeKit.pattern.map { it.toList() }
+            val updated = state.activeKit.copy(
+                banks = banks,
+                activeBankIndex = target,
+                pattern = banks[target]
+            )
+            synthEngine.updateKit(updated)
+            val label = SynthKit.BANK_LABELS[target]
+            state.copy(activeKit = updated, statusMessage = "Copied to Bank $label")
+        }
+    }
+
+    // Song Chain controls
+    fun toggleChainMode() {
+        _uiState.update { state ->
+            val next = !state.activeKit.chainModeEnabled
+            val updated = state.activeKit.copy(chainModeEnabled = next)
+            synthEngine.updateKit(updated)
+            state.copy(
+                activeKit = updated,
+                statusMessage = if (next) "Song Chain ON (${updated.songChain.size} bars)" else "Looping single bank"
+            )
+        }
+    }
+
+    fun appendBankToChain(bankIndex: Int) {
+        _uiState.update { state ->
+            if (state.activeKit.songChain.size >= 16) {
+                return@update state.copy(statusMessage = "Song chain max is 16 bars")
+            }
+            val nextChain = state.activeKit.songChain + bankIndex.coerceIn(0, 3)
+            val updated = state.activeKit.copy(songChain = nextChain)
+            synthEngine.updateKit(updated)
+            state.copy(activeKit = updated)
+        }
+    }
+
+    fun removeLastFromChain() {
+        _uiState.update { state ->
+            if (state.activeKit.songChain.size <= 1) return@update state
+            val nextChain = state.activeKit.songChain.dropLast(1)
+            val updated = state.activeKit.copy(songChain = nextChain)
+            synthEngine.updateKit(updated)
+            state.copy(activeKit = updated)
+        }
+    }
+
+    fun resetChain() {
+        _uiState.update { state ->
+            val updated = state.activeKit.copy(songChain = listOf(0, 0, 1, 2, 3))
+            synthEngine.updateKit(updated)
+            state.copy(activeKit = updated)
+        }
+    }
+
     fun toggleStep(padIndex: Int, stepIndex: Int) {
         _uiState.update { state ->
             val newPattern = state.activeKit.pattern.mapIndexed { pIdx, row ->
@@ -115,7 +215,7 @@ class BeatsViewModel(
                     if (sIdx == stepIndex) !value else value
                 }
             }
-            val updated = state.activeKit.copy(pattern = newPattern)
+            val updated = state.activeKit.withUpdatedActivePattern(newPattern)
             synthEngine.updateKit(updated)
             state.copy(activeKit = updated)
         }
@@ -123,7 +223,7 @@ class BeatsViewModel(
 
     fun clearPattern() {
         _uiState.update { state ->
-            val updated = state.activeKit.copy(pattern = List(8) { List(16) { false } })
+            val updated = state.activeKit.withUpdatedActivePattern(List(8) { List(16) { false } })
             synthEngine.updateKit(updated)
             state.copy(activeKit = updated)
         }
@@ -133,9 +233,9 @@ class BeatsViewModel(
         _uiState.update { state ->
             val newPattern = List(8) { pIdx ->
                 val density = when (pIdx) {
-                    0 -> 0.28f // kick-ish
-                    1 -> 0.18f // snare-ish
-                    2 -> 0.45f // hat-ish
+                    0 -> 0.28f
+                    1 -> 0.18f
+                    2 -> 0.45f
                     else -> 0.20f
                 }
                 List(16) { sIdx ->
@@ -144,9 +244,10 @@ class BeatsViewModel(
                     else Random.nextFloat() < density
                 }
             }
-            val updated = state.activeKit.copy(pattern = newPattern)
+            val updated = state.activeKit.withUpdatedActivePattern(newPattern)
             synthEngine.updateKit(updated)
-            state.copy(activeKit = updated, statusMessage = "Shuffled 16-step beat pattern")
+            val bankLabel = SynthKit.BANK_LABELS[updated.activeBankIndex.coerceIn(0, 3)]
+            state.copy(activeKit = updated, statusMessage = "Shuffled Bank $bankLabel pattern")
         }
     }
 
@@ -171,17 +272,22 @@ class BeatsViewModel(
                 )
             }
             try {
-                val newKit = aiService.generateSynthKit(targetPrompt, bitMode)
+                val rawKit = aiService.generateSynthKit(targetPrompt, bitMode)
+                val newKit = rawKit.copy(
+                    banks = SynthKit.defaultBanksFrom(rawKit.pattern),
+                    activeBankIndex = 0,
+                    songChain = listOf(0, 0, 1, 2, 3),
+                    swing = _uiState.value.activeKit.swing
+                )
                 synthEngine.updateKit(newKit)
                 _uiState.update {
                     it.copy(
                         activeKit = newKit,
                         selectedBitMode = newKit.bitMode,
                         isGeneratingKit = false,
-                        statusMessage = "Loaded kit: ${newKit.name}"
+                        statusMessage = "Loaded kit: ${newKit.name} (4 banks ready)"
                     )
                 }
-                // Fire a subtle audition hit on pad 0 so the user feels the new kit immediately
                 synthEngine.triggerPad(0)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Synth kit generation timed out", e)
@@ -210,7 +316,7 @@ class BeatsViewModel(
         viewModelScope.launch {
             try {
                 repository.saveSynthKit(kit.toEntity())
-                _uiState.update { it.copy(statusMessage = "Saved \"${kit.name}\" to local vault") }
+                _uiState.update { it.copy(statusMessage = "Saved \"${kit.name}\" (4 banks + chain) to Vault") }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save kit", e)
                 _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Could not save kit.") }
@@ -246,7 +352,7 @@ class BeatsViewModel(
                 _uiState.update {
                     it.copy(
                         isExportingWav = false,
-                        statusMessage = "Exported WAV to Music/PixelDeck/$fileName"
+                        statusMessage = "Exported take to Music/PixelDeck/$fileName"
                     )
                 }
             }.onFailure { err ->
@@ -254,6 +360,29 @@ class BeatsViewModel(
                     it.copy(
                         isExportingWav = false,
                         errorMessage = err.localizedMessage ?: "Could not export WAV file."
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportSongWav(context: Context) {
+        if (_uiState.value.isExportingSongWav) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExportingSongWav = true, errorMessage = null) }
+            val result = synthEngine.exportSongWavToMediaStore(context, _uiState.value.activeKit)
+            result.onSuccess { fileName ->
+                _uiState.update {
+                    it.copy(
+                        isExportingSongWav = false,
+                        statusMessage = "Exported Song Chain WAV to Music/PixelDeck/$fileName"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isExportingSongWav = false,
+                        errorMessage = err.localizedMessage ?: "Could not export song WAV."
                     )
                 }
             }

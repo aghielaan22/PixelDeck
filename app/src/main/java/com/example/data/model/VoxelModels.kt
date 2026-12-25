@@ -13,6 +13,19 @@ enum class VoxelPromptMode(val label: String) {
     REBUILD_SAME_BLOCKS("Rebuild Same Blocks")
 }
 
+enum class VoxelEditTool(val label: String) {
+    VIEW("Orbit"),
+    PAINT("Paint"),
+    ADD("Add"),
+    ERASE("Erase")
+}
+
+val VOXEL_EDITOR_SWATCHES = listOf(
+    "#35F2B8", "#5B9DFF", "#FF6B57", "#F5C451",
+    "#FF8FB1", "#C87BFF", "#FFFFFF", "#3C4450",
+    "#5A8F52", "#D94A38", "#2FA4B8", "#8A5A3C"
+)
+
 enum class VoxelLightingMood(
     val label: String,
     val bgHex: String,

@@ -403,6 +403,53 @@ object VoxelSceneBuilder {
             boxes = parsed
         )
     }
+
+    /**
+     * Exports the current voxel sculpture as a standard Wavefront .OBJ 3D mesh
+     * compatible with Blender, Unity, Godot, and 3D viewers.
+     */
+    fun exportSculptureObj(title: String, boxes: List<VoxelBox>): String {
+        val sb = StringBuilder()
+        sb.appendLine("# PixelDeck Voxel Studio OBJ Export")
+        sb.appendLine("# Model: ${title.ifBlank { "Voxel Sculpture" }} (${boxes.size} blocks)")
+        sb.appendLine("o ${title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "voxel_sculpture" }}")
+        var vOffset = 1
+        val faces = arrayOf(
+            intArrayOf(0, 1, 2, 3), // back
+            intArrayOf(4, 7, 6, 5), // front
+            intArrayOf(0, 4, 5, 1), // bottom
+            intArrayOf(3, 2, 6, 7), // top
+            intArrayOf(0, 3, 7, 4), // left
+            intArrayOf(1, 5, 6, 2)  // right
+        )
+        boxes.forEach { b ->
+            val hx = b.w.coerceAtLeast(1) * 0.5f
+            val hy = b.h.coerceAtLeast(1) * 0.5f
+            val hz = b.d.coerceAtLeast(1) * 0.5f
+            val cx = b.x.toFloat()
+            val cy = b.y.toFloat()
+            val cz = b.z.toFloat()
+            val verts = arrayOf(
+                Triple(cx - hx, cy - hy, cz - hz),
+                Triple(cx + hx, cy - hy, cz - hz),
+                Triple(cx + hx, cy + hy, cz - hz),
+                Triple(cx - hx, cy + hy, cz - hz),
+                Triple(cx - hx, cy - hy, cz + hz),
+                Triple(cx + hx, cy - hy, cz + hz),
+                Triple(cx + hx, cy + hy, cz + hz),
+                Triple(cx - hx, cy + hy, cz + hz)
+            )
+            verts.forEach { (vx, vy, vz) ->
+                sb.appendLine("v $vx $vy $vz")
+            }
+            faces.forEach { f ->
+                sb.appendLine("f ${vOffset + f[0]} ${vOffset + f[1]} ${vOffset + f[2]} ${vOffset + f[3]}")
+            }
+            vOffset += 8
+        }
+        return sb.toString()
+    }
 }
+
 
 

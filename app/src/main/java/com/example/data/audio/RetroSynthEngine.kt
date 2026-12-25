@@ -46,7 +46,10 @@ data class PadTelemetry(
     val isRecording: Boolean = false,
     val recordedSeconds: Float = 0f,
     val hasRecording: Boolean = false,
-    val currentStep: Int = -1
+    val currentStep: Int = -1,
+    val activeBankIndex: Int = 0,
+    val chainSlotIndex: Int = -1,
+    val isLoopPlaying: Boolean = false
 )
 
 private class ActiveVoice(
@@ -151,6 +154,8 @@ class RetroSynthEngine {
     @Volatile
     private var currentStepIndex = -1
     @Volatile
+    private var currentChainSlot = 0
+    @Volatile
     private var masterVolume: Float = 0.85f
 
     private val _telemetry = MutableStateFlow(PadTelemetry())
@@ -174,7 +179,10 @@ class RetroSynthEngine {
 
     fun setLoopPlaying(playing: Boolean) {
         loopPlaying = playing
-        if (!playing) {
+        if (playing) {
+            currentStepIndex = -1
+            currentChainSlot = 0
+        } else {
             currentStepIndex = -1
         }
     }
@@ -182,6 +190,7 @@ class RetroSynthEngine {
     fun stopAll() {
         loopPlaying = false
         currentStepIndex = -1
+        currentChainSlot = 0
         voices.clear()
         if (isRecordingFlag) {
             stopRecording()
@@ -278,6 +287,100 @@ class RetroSynthEngine {
                     resolver.update(uri, values, null, null)
                 }
                 fileName
+            }
+        }
+
+    /** Renders the entire chained song (A/B/C/D pattern banks + swing) offline to a WAV file in Music/PixelDeck/. */
+    suspend fun exportSongWavToMediaStore(context: Context, kit: SynthKit): Result<String> =
+        withContext(Dispatchers.Default) {
+            runCatching {
+                val chain = if (kit.songChain.isNotEmpty()) kit.songChain else listOf(kit.activeBankIndex)
+                val bpm = kit.bpm.coerceIn(70, 190)
+                val sixteenthSec = 60.0 / bpm / 4.0
+                val swing = kit.swing.coerceIn(0f, 0.42f).toDouble()
+                val isEightBit = kit.bitMode.contains("8")
+
+                // Pre-calculate trigger schedule across all bars in the song chain
+                var timeSec = 0.0
+                val triggers = mutableListOf<Pair<Int, SynthPadConfig>>()
+                chain.forEach { bankIdx ->
+                    val bankPat = kit.bankPattern(bankIdx)
+                    for (step in 0 until 16) {
+                        val samplePos = (timeSec * SAMPLE_RATE).toInt()
+                        bankPat.forEachIndexed { padIdx, row ->
+                            if (row.getOrNull(step) == true) {
+                                kit.pads.getOrNull(padIdx)?.let { pad ->
+                                    triggers.add(samplePos to pad)
+                                }
+                            }
+                        }
+                        val stepDur = if (step % 2 == 0) {
+                            sixteenthSec * (1.0 + swing)
+                        } else {
+                            sixteenthSec * (1.0 - swing)
+                        }
+                        timeSec += stepDur
+                    }
+                }
+                val tailSamples = (SAMPLE_RATE * 0.65).toInt()
+                val totalSamples = (timeSec * SAMPLE_RATE).toInt() + tailSamples
+                val pcmShorts = ShortArray(totalSamples)
+                val activeVoices = mutableListOf<ActiveVoice>()
+                var trigPtr = 0
+                triggers.sortBy { it.first }
+
+                for (i in 0 until totalSamples) {
+                    while (trigPtr < triggers.size && triggers[trigPtr].first <= i) {
+                        if (activeVoices.size > 24) activeVoices.removeAt(0)
+                        activeVoices.add(ActiveVoice(triggers[trigPtr].second, isEightBit))
+                        trigPtr++
+                    }
+                    var mix = 0f
+                    val iter = activeVoices.iterator()
+                    while (iter.hasNext()) {
+                        val v = iter.next()
+                        mix += v.nextSample()
+                        if (v.finished) iter.remove()
+                    }
+                    val clamped = min(1f, max(-1f, mix * 0.62f * masterVolume))
+                    pcmShorts[i] = (clamped * 32767f).toInt().toShort()
+                }
+
+                val byteBuf = ByteBuffer.allocate(pcmShorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                pcmShorts.forEach { byteBuf.putShort(it) }
+                val wavBytes = wrapPcmAsWav(byteBuf.array())
+
+                withContext(Dispatchers.IO) {
+                    val safeName = kit.name.lowercase()
+                        .replace(Regex("[^a-z0-9]+"), "_")
+                        .trim('_')
+                        .ifBlank { "pixeldeck_song" }
+                    val fileName = "${safeName}_song_${System.currentTimeMillis()}.wav"
+                    val resolver = context.contentResolver
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/PixelDeck")
+                            put(MediaStore.MediaColumns.IS_PENDING, 1)
+                        }
+                    }
+                    val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    } else {
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                    }
+                    val uri = resolver.insert(collection, values)
+                        ?: error("Could not create MediaStore WAV entry.")
+                    resolver.openOutputStream(uri)?.use { out -> out.write(wavBytes) }
+                        ?: error("Could not open WAV output stream.")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        values.clear()
+                        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                    }
+                    fileName
+                }
             }
         }
 
@@ -403,13 +506,22 @@ class RetroSynthEngine {
                     }
                     current
                 }
+                val kitSnapshot = activeKit
+                val playingBank = if (kitSnapshot.chainModeEnabled && kitSnapshot.songChain.isNotEmpty()) {
+                    kitSnapshot.songChain[currentChainSlot.coerceIn(0, kitSnapshot.songChain.lastIndex)]
+                } else {
+                    kitSnapshot.activeBankIndex
+                }
                 _telemetry.value = PadTelemetry(
                     levels = levels,
                     columns = vizHistory.map { it.copyOf() },
                     isRecording = isRecordingFlag,
                     recordedSeconds = recordedSamplesCount.toFloat() / SAMPLE_RATE.toFloat(),
                     hasRecording = lastRecordedPcm != null || recordedSamplesCount > 0L,
-                    currentStep = currentStepIndex
+                    currentStep = currentStepIndex,
+                    activeBankIndex = playingBank,
+                    chainSlotIndex = if (kitSnapshot.chainModeEnabled && loopPlaying) currentChainSlot else -1,
+                    isLoopPlaying = loopPlaying
                 )
                 delay(42L)
             }
@@ -425,14 +537,31 @@ class RetroSynthEngine {
                 }
                 val kit = activeKit
                 val nextStep = (currentStepIndex + 1) % 16
+                if (nextStep == 0 && currentStepIndex == 15 && kit.chainModeEnabled && kit.songChain.isNotEmpty()) {
+                    currentChainSlot = (currentChainSlot + 1) % kit.songChain.size
+                }
                 currentStepIndex = nextStep
-                kit.pattern.forEachIndexed { padIndex, row ->
+
+                val playBankIdx = if (kit.chainModeEnabled && kit.songChain.isNotEmpty()) {
+                    kit.songChain[currentChainSlot.coerceIn(0, kit.songChain.lastIndex)]
+                } else {
+                    kit.activeBankIndex
+                }
+                val activePattern = kit.bankPattern(playBankIdx)
+
+                activePattern.forEachIndexed { padIndex, row ->
                     if (row.getOrNull(nextStep) == true) {
                         triggerPad(padIndex)
                     }
                 }
-                val sixteenthMs = (60_000L / kit.bpm.coerceIn(70, 190)) / 4L
-                delay(sixteenthMs.coerceAtLeast(65L))
+                val baseSixteenthMs = (60_000.0 / kit.bpm.coerceIn(70, 190)) / 4.0
+                val swing = kit.swing.coerceIn(0f, 0.42f).toDouble()
+                val stepMs = if (nextStep % 2 == 0) {
+                    baseSixteenthMs * (1.0 + swing)
+                } else {
+                    baseSixteenthMs * (1.0 - swing)
+                }
+                delay(stepMs.toLong().coerceAtLeast(45L))
             }
         }
     }

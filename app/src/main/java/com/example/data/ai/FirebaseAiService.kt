@@ -2,6 +2,8 @@ package com.example.data.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.model.PostmarkStyle
+import com.example.data.model.StampPalette
 import com.example.data.model.SynthKit
 import com.example.data.model.SynthPadConfig
 import com.example.data.model.SynthWaveform
@@ -45,6 +47,28 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "too many requests",
     "deadline exceeded",
 )
+
+/**
+ * Structured AI art direction result for a custom Mosaic Stamps collection.
+ */
+data class MosaicAiThemeSpec(
+    val name: String,
+    val seedPrefix: String,
+    val paperHex: String,
+    val colorsHex: List<String>,
+    val organicWeight: Float,
+    val postmarkStyle: PostmarkStyle,
+    val paperGrain: Float,
+    val perforated: Boolean
+) {
+    fun toPalette(): StampPalette = StampPalette(
+        id = "ai_${seedPrefix.lowercase().replace(Regex("[^a-z0-9]"), "")}",
+        name = name.take(12),
+        paperHex = paperHex,
+        colorsHex = colorsHex,
+        isCustom = true
+    )
+}
 
 /**
  * Firebase AI Logic service using general-use Gemini models for structured JSON synthesis.
@@ -153,6 +177,48 @@ class FirebaseAiService {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = voxelBlueprintConfig(ThinkingLevel.MINIMAL)
+        )
+    }
+
+    private val mosaicThemeSchema = Schema.obj(
+        properties = mapOf(
+            "name" to Schema.string(description = "Short poetic collection name, 1-2 words"),
+            "seedPrefix" to Schema.string(description = "Uppercase alphanumeric seed prefix, 4-8 chars"),
+            "paperHex" to Schema.string(description = "Warm cream or dark archival paper hex color like #F2ECE0"),
+            "colorsHex" to Schema.array(
+                description = "Exactly 5 harmonious high-contrast ink hex colors like #D94436",
+                items = Schema.string()
+            ),
+            "organicWeight" to Schema.double(description = "0.1 geometric to 0.9 organic botanical"),
+            "postmarkStyle" to Schema.enumeration(
+                listOf("NONE", "WAVY", "CIRCULAR", "AIRMAIL"),
+                description = "Best postage cancellation mark style for the theme"
+            ),
+            "paperGrain" to Schema.double(description = "0.15 crisp modern to 0.65 vintage textured paper"),
+            "perforated" to Schema.boolean(description = "True for scalloped postage stamp edges, false for clean tiles")
+        )
+    )
+
+    private fun mosaicThemeConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = mosaicThemeSchema
+        maxOutputTokens = 2048
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryMosaicModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = mosaicThemeConfig(ThinkingLevel.LOW)
+        )
+    }
+
+    private val fallbackMosaicModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = mosaicThemeConfig(ThinkingLevel.MINIMAL)
         )
     }
 
@@ -497,6 +563,67 @@ class FirebaseAiService {
             summary = summary,
             mood = mood,
             boxes = mapped
+        )
+    }
+
+    suspend fun generateMosaicCollectionTheme(themePrompt: String): MosaicAiThemeSpec {
+        val prompt = """
+            You are a mid-century postage stamp art director.
+            Design a cohesive, museum-grade generative stamp collection palette and print spec for:
+            "$themePrompt"
+
+            Choose 5 rich, distinct, well-contrasted ink hex colors that look stunning together on the chosen paperHex.
+            Pick an organicWeight, postmarkStyle, paperGrain, and perforated edge style matching the aesthetic.
+        """.trimIndent()
+
+        val rawJson = runWithFallback(
+            primary = primaryMosaicModel,
+            fallback = fallbackMosaicModel
+        ) { model ->
+            val sb = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                sb.append(chunk.text.orEmpty())
+            }
+            sb.toString()
+        }
+
+        if (rawJson.isBlank()) {
+            error("Gemini returned an empty mosaic theme.")
+        }
+
+        val obj = JSONObject(rawJson)
+        val hexRegex = Regex("^#[0-9A-Fa-f]{6}$")
+        val name = obj.optString("name", themePrompt.split(" ").take(2).joinToString(" ")).ifBlank { "Custom" }
+        val prefix = obj.optString("seedPrefix", "STAMP")
+            .uppercase()
+            .replace(Regex("[^A-Z0-9]"), "")
+            .take(8)
+            .ifBlank { "STAMP" }
+        val paperHex = obj.optString("paperHex", "#F3ECE1").takeIf { it.matches(hexRegex) } ?: "#F3ECE1"
+        val colorsArr = obj.optJSONArray("colorsHex") ?: JSONArray()
+        val parsedColors = (0 until colorsArr.length())
+            .mapNotNull { idx -> colorsArr.optString(idx, "").takeIf { it.matches(hexRegex) } }
+            .distinct()
+            .toMutableList()
+        val fallbacks = listOf("#1C2230", "#D94436", "#E7A929", "#28589C", "#548C72")
+        var f = 0
+        while (parsedColors.size < 5) {
+            parsedColors.add(fallbacks[f++ % fallbacks.size])
+        }
+        val postmarkStr = obj.optString("postmarkStyle", PostmarkStyle.CIRCULAR.name)
+        val postmark = PostmarkStyle.entries.firstOrNull {
+            it.name.equals(postmarkStr, ignoreCase = true)
+        } ?: PostmarkStyle.CIRCULAR
+
+        return MosaicAiThemeSpec(
+            name = name,
+            seedPrefix = prefix,
+            paperHex = paperHex,
+            colorsHex = parsedColors.take(5),
+            organicWeight = obj.optDouble("organicWeight", 0.5).toFloat().coerceIn(0f, 1f),
+            postmarkStyle = postmark,
+            paperGrain = obj.optDouble("paperGrain", 0.38).toFloat().coerceIn(0f, 1f),
+            perforated = obj.optBoolean("perforated", true)
         )
     }
 

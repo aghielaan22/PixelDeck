@@ -28,18 +28,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,10 +61,15 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -133,6 +144,13 @@ fun BeatsScreen(
                     BeatsHeaderCard(state, viewModel, ::tick)
                     BeatsPromptConsole(state, viewModel, ::tick)
                     BeatsTransportDeck(state, telemetry, viewModel, ::tick, onExportWav = { viewModel.exportWav(context) })
+                    BeatsSongChainCard(
+                        state = state,
+                        telemetry = telemetry,
+                        viewModel = viewModel,
+                        onHapticTick = ::tick,
+                        onExportSongWav = { viewModel.exportSongWav(context) }
+                    )
                 }
                 Column(
                     modifier = Modifier
@@ -160,6 +178,13 @@ fun BeatsScreen(
                 BeatsHeaderCard(state, viewModel, ::tick)
                 BeatsErrorBanner(state.errorMessage, viewModel::dismissError)
                 BeatsTransportDeck(state, telemetry, viewModel, ::tick, onExportWav = { viewModel.exportWav(context) })
+                BeatsSongChainCard(
+                    state = state,
+                    telemetry = telemetry,
+                    viewModel = viewModel,
+                    onHapticTick = ::tick,
+                    onExportSongWav = { viewModel.exportSongWav(context) }
+                )
                 BeatsPadGrid(
                     kit = state.activeKit,
                     telemetry = telemetry,
@@ -196,6 +221,9 @@ fun BeatsScreen(
             StepSequencerSheetContent(
                 kit = state.activeKit,
                 currentStep = telemetry.currentStep,
+                playingBankIndex = telemetry.activeBankIndex,
+                isLoopPlaying = telemetry.isLoopPlaying,
+                onSelectBank = { idx -> tick(); viewModel.selectBank(idx) },
                 onToggleStep = { pad, step -> tick(); viewModel.toggleStep(pad, step) },
                 onRandomize = { tick(); viewModel.randomizePattern() },
                 onClear = { tick(); viewModel.clearPattern() },
@@ -274,6 +302,20 @@ private fun BeatsHeaderCard(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = "Increase BPM", tint = p.inkSecondary)
                 }
+                FilledTonalIconButton(
+                    onClick = { onHapticTick(); viewModel.tapTempo() },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = p.surfaceElevated,
+                        contentColor = p.inkPrimary
+                    ),
+                    modifier = Modifier.testTag("bpm_tap_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.TouchApp,
+                        contentDescription = "Tap tempo"
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
                 FilledTonalIconButton(
                     onClick = { onHapticTick(); viewModel.saveCurrentKit() },
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -464,6 +506,304 @@ private fun BeatsTransportDeck(
                     }
                     Spacer(Modifier.width(6.dp))
                     Text("Export WAV", maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BeatsSongChainCard(
+    state: BeatsUiState,
+    telemetry: PadTelemetry,
+    viewModel: BeatsViewModel,
+    onHapticTick: () -> Unit,
+    onExportSongWav: () -> Unit
+) {
+    val p = PixelDeckTheme.palette
+    val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
+    val kit = state.activeKit
+    val labels = SynthKit.BANK_LABELS
+    val activeBank = kit.activeBankIndex.coerceIn(0, 3)
+
+    Surface(
+        color = p.surface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (kit.chainModeEnabled) p.beatsAccent.copy(alpha = 0.55f) else p.bezel
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Rounded.QueueMusic,
+                        contentDescription = null,
+                        tint = p.beatsAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "PATTERN BANKS & SONG CHAIN",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = p.beatsAccent
+                        )
+                        val liveText = if (kit.chainModeEnabled && telemetry.isLoopPlaying && telemetry.chainSlotIndex >= 0) {
+                            "Playing bar ${telemetry.chainSlotIndex + 1}/${kit.songChain.size} · Bank ${labels.getOrElse(telemetry.activeBankIndex) { "A" }}"
+                        } else if (kit.chainModeEnabled) {
+                            "Chain ready · ${kit.songChain.size} bars"
+                        } else {
+                            "Editing Bank ${labels[activeBank]} · Single loop"
+                        }
+                        Text(
+                            text = liveText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = p.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("Chain", style = MaterialTheme.typography.labelSmall, color = p.inkSecondary)
+                    Switch(
+                        checked = kit.chainModeEnabled,
+                        onCheckedChange = { onHapticTick(); viewModel.toggleChainMode() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = p.beatsAccent,
+                            uncheckedThumbColor = p.inkMuted,
+                            uncheckedTrackColor = p.well
+                        ),
+                        modifier = Modifier.testTag("chain_mode_toggle")
+                    )
+                }
+            }
+
+            // 4 Bank chips A / B / C / D + Copy to next bank
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                labels.forEachIndexed { idx, label ->
+                    val isSelected = activeBank == idx
+                    val isPlayingHere = telemetry.isLoopPlaying && telemetry.activeBankIndex == idx
+                    Surface(
+                        onClick = { onHapticTick(); viewModel.selectBank(idx) },
+                        color = when {
+                            isSelected -> p.beatsAccent
+                            isPlayingHere -> p.beatsAccent.copy(alpha = 0.18f)
+                            else -> p.well
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            width = if (isPlayingHere) 1.8.dp else 1.dp,
+                            color = if (isPlayingHere || isSelected) p.beatsAccent else p.bezel
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("bank_chip_$label")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            if (isPlayingHere) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isSelected) onAccent else p.beatsAccent)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (isSelected) onAccent else p.inkPrimary
+                            )
+                        }
+                    }
+                }
+                FilledTonalIconButton(
+                    onClick = { onHapticTick(); viewModel.copyActiveBankToNext() },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = p.surfaceElevated,
+                        contentColor = p.beatsAccent
+                    ),
+                    modifier = Modifier.testTag("copy_bank_next_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.ContentCopy,
+                        contentDescription = "Copy bank to next"
+                    )
+                }
+            }
+
+            // Song Chain bar pills
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(p.well)
+                    .border(1.dp, p.bezel.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                kit.songChain.forEachIndexed { slotIdx, bankIdx ->
+                    val playingSlot = kit.chainModeEnabled && telemetry.isLoopPlaying && telemetry.chainSlotIndex == slotIdx
+                    Surface(
+                        color = when {
+                            playingSlot -> p.beatsAccent
+                            kit.chainModeEnabled -> p.surfaceElevated
+                            else -> p.surface
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (playingSlot) p.beatsAccent else p.bezel
+                        )
+                    ) {
+                        Text(
+                            text = labels.getOrElse(bankIdx) { "A" },
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (playingSlot) onAccent else p.inkPrimary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            // Quick add / backspace / reset chain controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    labels.forEachIndexed { idx, label ->
+                        Surface(
+                            onClick = { onHapticTick(); viewModel.appendBankToChain(idx) },
+                            color = p.surfaceElevated,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, p.bezel),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("chain_add_$label")
+                        ) {
+                            Text(
+                                text = "+$label",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = p.beatsAccent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { onHapticTick(); viewModel.removeLastFromChain() },
+                        enabled = kit.songChain.size > 1,
+                        modifier = Modifier.testTag("chain_undo_button")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Backspace,
+                            contentDescription = "Remove last bar from chain",
+                            tint = if (kit.songChain.size > 1) p.inkSecondary else p.inkMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onHapticTick(); viewModel.resetChain() },
+                        modifier = Modifier.testTag("chain_reset_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.RestartAlt,
+                            contentDescription = "Reset song chain",
+                            tint = p.inkSecondary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
+
+            // Swing slider
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Swing", style = MaterialTheme.typography.labelSmall, color = p.inkSecondary)
+                Slider(
+                    value = kit.swing,
+                    onValueChange = viewModel::onSwingChange,
+                    valueRange = 0f..0.42f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = p.beatsAccent,
+                        activeTrackColor = p.beatsAccent,
+                        inactiveTrackColor = p.surfaceHigh
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("beats_swing_slider")
+                )
+                Text(
+                    text = "${(kit.swing * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.beatsAccent
+                )
+            }
+
+            // Offline full Song Chain WAV export
+            OutlinedButton(
+                onClick = { onHapticTick(); onExportSongWav() },
+                enabled = !state.isExportingSongWav,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, p.beatsAccent.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("export_song_wav_button")
+            ) {
+                if (state.isExportingSongWav) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = p.beatsAccent
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Rendering ${kit.songChain.size}-bar WAV...", color = p.beatsAccent)
+                } else {
+                    Icon(
+                        Icons.Rounded.LibraryMusic,
+                        contentDescription = null,
+                        tint = p.beatsAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export Song Chain WAV (${kit.songChain.size} bars)", color = p.inkPrimary)
                 }
             }
         }
@@ -716,12 +1056,19 @@ private fun BeatsPromptConsole(
 private fun StepSequencerSheetContent(
     kit: SynthKit,
     currentStep: Int,
+    playingBankIndex: Int,
+    isLoopPlaying: Boolean,
+    onSelectBank: (Int) -> Unit,
     onToggleStep: (Int, Int) -> Unit,
     onRandomize: () -> Unit,
     onClear: () -> Unit,
     onClose: () -> Unit
 ) {
     val p = PixelDeckTheme.palette
+    val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
+    val labels = SynthKit.BANK_LABELS
+    val activeBank = kit.activeBankIndex.coerceIn(0, 3)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -735,8 +1082,16 @@ private fun StepSequencerSheetContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("16-Step Loop Sequencer", style = MaterialTheme.typography.titleLarge, color = p.inkPrimary)
-                Text("${kit.bpm} BPM · Tap cells to toggle hits", style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Text(
+                    "16-Step Sequencer · Bank ${labels[activeBank]}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = p.inkPrimary
+                )
+                Text(
+                    "${kit.bpm} BPM · Swing ${(kit.swing * 100).toInt()}% · Tap cells to toggle",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = p.inkMuted
+                )
             }
             Row {
                 IconButton(onClick = onRandomize) {
@@ -747,6 +1102,36 @@ private fun StepSequencerSheetContent(
                 }
                 IconButton(onClick = onClose) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close), tint = p.inkSecondary)
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            labels.forEachIndexed { idx, label ->
+                val isSelected = activeBank == idx
+                val playingHere = isLoopPlaying && playingBankIndex == idx
+                Surface(
+                    onClick = { onSelectBank(idx) },
+                    color = if (isSelected) p.beatsAccent else p.well,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        if (playingHere) 1.8.dp else 1.dp,
+                        if (playingHere || isSelected) p.beatsAccent else p.bezel
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Bank $label",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (isSelected) onAccent else p.inkPrimary
+                        )
+                    }
                 }
             }
         }

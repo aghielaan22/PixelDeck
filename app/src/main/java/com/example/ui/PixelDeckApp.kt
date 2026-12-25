@@ -92,7 +92,9 @@ fun PixelDeckApp(
     val beatsViewModel: BeatsViewModel = viewModel(
         factory = BeatsViewModel.provideFactory(container.aiService, container.synthEngine, container.repository)
     )
-    val mosaicViewModel: MosaicViewModel = viewModel(factory = MosaicViewModel.provideFactory(container.repository))
+    val mosaicViewModel: MosaicViewModel = viewModel(
+        factory = MosaicViewModel.provideFactory(container.repository, container.aiService)
+    )
     val voxelViewModel: VoxelViewModel = viewModel(
         factory = VoxelViewModel.provideFactory(appContext, container.aiService, container.repository)
     )
@@ -238,6 +240,7 @@ private fun PixelDeckNavHost(
     modifier: Modifier = Modifier
 ) {
     val hubState by hubViewModel.uiState.collectAsStateWithLifecycle()
+    val synthTelemetry by container.synthEngine.telemetry.collectAsStateWithLifecycle()
 
     NavHost(
         navController = navController,
@@ -279,6 +282,9 @@ private fun PixelDeckNavHost(
             MosaicScreen(
                 viewModel = mosaicViewModel,
                 isExpanded = isExpanded,
+                telemetry = synthTelemetry,
+                onToggleBeatLoop = beatsViewModel::toggleLoop,
+                onTriggerBeatPad = beatsViewModel::triggerPad,
                 onSendToVoxel = { bitmap, seed ->
                     voxelViewModel.importMosaicPoster(bitmap, seed)
                     onNavigate(ROUTE_VOXEL)
@@ -286,7 +292,13 @@ private fun PixelDeckNavHost(
             )
         }
         composable(ROUTE_VOXEL) {
-            VoxelScreen(viewModel = voxelViewModel, isExpanded = isExpanded)
+            VoxelScreen(
+                viewModel = voxelViewModel,
+                isExpanded = isExpanded,
+                telemetry = synthTelemetry,
+                onToggleBeatLoop = beatsViewModel::toggleLoop,
+                onTriggerBeatPad = beatsViewModel::triggerPad
+            )
         }
         composable(ROUTE_SETTINGS) {
             SettingsScreen(

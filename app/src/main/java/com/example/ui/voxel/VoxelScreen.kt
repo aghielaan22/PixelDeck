@@ -31,18 +31,28 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DataObject
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.ViewInAr
@@ -74,6 +84,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,12 +111,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.audio.PadTelemetry
+import com.example.data.model.VOXEL_EDITOR_SWATCHES
 import com.example.data.model.VOXEL_REBUILD_PROMPTS
 import com.example.data.model.VOXEL_SAMPLE_PROMPTS
 import com.example.data.model.VOXEL_STARTER_SAMPLES
+import com.example.data.model.VoxelEditTool
 import com.example.data.model.VoxelLightingMood
 import com.example.data.model.VoxelPromptMode
 import com.example.data.model.VoxelRenderMode
+import com.example.data.model.parseHexColor
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PixelDeckTheme
@@ -117,6 +132,9 @@ import kotlinx.coroutines.launch
 fun VoxelScreen(
     viewModel: VoxelViewModel,
     isExpanded: Boolean,
+    telemetry: PadTelemetry = PadTelemetry(),
+    onToggleBeatLoop: () -> Unit = {},
+    onTriggerBeatPad: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     MaterialTheme(
@@ -127,6 +145,9 @@ fun VoxelScreen(
         VoxelPlaygroundContent(
             viewModel = viewModel,
             isExpanded = isExpanded,
+            telemetry = telemetry,
+            onToggleBeatLoop = onToggleBeatLoop,
+            onTriggerBeatPad = onTriggerBeatPad,
             modifier = modifier
         )
     }
@@ -137,6 +158,9 @@ fun VoxelScreen(
 private fun VoxelPlaygroundContent(
     viewModel: VoxelViewModel,
     isExpanded: Boolean,
+    telemetry: PadTelemetry,
+    onToggleBeatLoop: () -> Unit,
+    onTriggerBeatPad: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -150,6 +174,24 @@ private fun VoxelPlaygroundContent(
     fun tick() {
         if (hapticsOn) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
+
+    val audioLow = if (state.audioReactorEnabled) {
+        maxOf(telemetry.levels.getOrNull(0) ?: 0f, telemetry.levels.getOrNull(3) ?: 0f)
+    } else 0f
+    val audioMid = if (state.audioReactorEnabled) {
+        maxOf(
+            telemetry.levels.getOrNull(1) ?: 0f,
+            telemetry.levels.getOrNull(4) ?: 0f,
+            telemetry.levels.getOrNull(7) ?: 0f
+        )
+    } else 0f
+    val audioHigh = if (state.audioReactorEnabled) {
+        maxOf(
+            telemetry.levels.getOrNull(2) ?: 0f,
+            telemetry.levels.getOrNull(5) ?: 0f,
+            telemetry.levels.getOrNull(6) ?: 0f
+        )
+    } else 0f
 
     if (state.isExpandedPreview) {
         BackHandler { viewModel.toggleExpandedPreview() }
@@ -176,6 +218,9 @@ private fun VoxelPlaygroundContent(
             VoxelPreviewStage(
                 state = state,
                 viewModel = viewModel,
+                audioLow = audioLow,
+                audioMid = audioMid,
+                audioHigh = audioHigh,
                 onHapticTick = ::tick,
                 modifier = Modifier
                     .fillMaxSize()
@@ -218,11 +263,27 @@ private fun VoxelPlaygroundContent(
                     VoxelPreviewStage(
                         state = state,
                         viewModel = viewModel,
+                        audioLow = audioLow,
+                        audioMid = audioMid,
+                        audioHigh = audioHigh,
                         onHapticTick = ::tick,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(460.dp)
                     )
+                    VoxelBuilderToolbarCard(state, viewModel, ::tick)
+                    AnimatedVisibility(visible = state.audioReactorEnabled) {
+                        VoxelAudioReactorCard(
+                            state = state,
+                            audioLow = audioLow,
+                            audioMid = audioMid,
+                            audioHigh = audioHigh,
+                            isLoopPlaying = telemetry.isLoopPlaying,
+                            onToggleBeatLoop = { tick(); onToggleBeatLoop() },
+                            onTriggerBeatPad = { idx -> tick(); onTriggerBeatPad(idx) },
+                            onIntensityChange = viewModel::onReactorIntensityChange
+                        )
+                    }
                     VoxelRigControlsCard(state, viewModel, ::tick)
                 }
             }
@@ -239,11 +300,27 @@ private fun VoxelPlaygroundContent(
                 VoxelPreviewStage(
                     state = state,
                     viewModel = viewModel,
+                    audioLow = audioLow,
+                    audioMid = audioMid,
+                    audioHigh = audioHigh,
                     onHapticTick = ::tick,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(355.dp)
                 )
+                VoxelBuilderToolbarCard(state, viewModel, ::tick)
+                AnimatedVisibility(visible = state.audioReactorEnabled) {
+                    VoxelAudioReactorCard(
+                        state = state,
+                        audioLow = audioLow,
+                        audioMid = audioMid,
+                        audioHigh = audioHigh,
+                        isLoopPlaying = telemetry.isLoopPlaying,
+                        onToggleBeatLoop = { tick(); onToggleBeatLoop() },
+                        onTriggerBeatPad = { idx -> tick(); onTriggerBeatPad(idx) },
+                        onIntensityChange = viewModel::onReactorIntensityChange
+                    )
+                }
                 VoxelBuiltInGallery(state, viewModel, ::tick)
                 VoxelRigControlsCard(state, viewModel, ::tick)
                 VoxelModeControlsCard(
@@ -388,6 +465,9 @@ private fun VoxelErrorBanner(
 private fun VoxelPreviewStage(
     state: VoxelUiState,
     viewModel: VoxelViewModel,
+    audioLow: Float,
+    audioMid: Float,
+    audioHigh: Float,
     onHapticTick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -399,8 +479,13 @@ private fun VoxelPreviewStage(
         color = p.well,
         shape = RoundedCornerShape(24.dp),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (state.boxes.isNotEmpty()) p.voxelAccent.copy(alpha = 0.55f) else p.bezel
+            width = if (state.audioReactorEnabled && (audioLow > 0.25f || audioMid > 0.3f)) 1.8.dp else 1.dp,
+            color = when {
+                state.audioReactorEnabled && audioLow > 0.25f -> p.coralAccent.copy(alpha = 0.85f)
+                state.editTool != VoxelEditTool.VIEW -> p.beatsAccent.copy(alpha = 0.7f)
+                state.boxes.isNotEmpty() -> p.voxelAccent.copy(alpha = 0.55f)
+                else -> p.bezel
+            }
         ),
         modifier = modifier
     ) {
@@ -414,6 +499,15 @@ private fun VoxelPreviewStage(
                     showWireframe = state.showWireframe,
                     explodeAmount = state.explodeAmount,
                     resetNonce = state.cameraResetNonce,
+                    editTool = state.editTool,
+                    audioLow = audioLow,
+                    audioMid = audioMid,
+                    audioHigh = audioHigh,
+                    reactorIntensity = if (state.audioReactorEnabled) state.reactorIntensity else 0f,
+                    onFaceTapped = { idx, nx, ny, nz ->
+                        onHapticTick()
+                        viewModel.onFaceTapped(idx, nx, ny, nz)
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -450,31 +544,48 @@ private fun VoxelPreviewStage(
                     }
                 }
             } else {
-                // Top-left live block counter pill
-                Surface(
-                    color = overlayBg,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, overlayBorder),
+                // Top-left live block counter pill (+ active tool hint)
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(10.dp)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Surface(
+                        color = overlayBg,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, overlayBorder)
                     ) {
-                        Icon(
-                            Icons.Rounded.ViewInAr,
-                            contentDescription = null,
-                            tint = p.voxelAccent,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${state.blockCount} blocks",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.ViewInAr,
+                                contentDescription = null,
+                                tint = p.voxelAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "${state.blockCount} blocks",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = state.editTool != VoxelEditTool.VIEW) {
+                        Surface(
+                            color = p.beatsAccent.copy(alpha = 0.9f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "Tap face to ${state.editTool.label}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFF070A0F),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
 
@@ -576,15 +687,15 @@ private fun VoxelPreviewStage(
                     }
                 }
 
-                // Bottom Floating Control Dock (New · Rebuild Same Blocks · JSON)
+                // Bottom Floating Control Dock (New · Morph · React · Data)
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 10.dp, vertical = 10.dp)
+                        .padding(horizontal = 8.dp, vertical = 10.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(overlayBg)
                         .border(1.dp, overlayBorder, RoundedCornerShape(18.dp))
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 5.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -597,7 +708,7 @@ private fun VoxelPreviewStage(
                         modifier = Modifier.testTag("voxel_dock_new_button")
                     )
                     FloatingDockPill(
-                        label = "Rebuild",
+                        label = "Morph",
                         icon = Icons.Rounded.AutoFixHigh,
                         accent = p.beatsAccent,
                         filled = false,
@@ -605,7 +716,15 @@ private fun VoxelPreviewStage(
                         modifier = Modifier.testTag("voxel_dock_rebuild_button")
                     )
                     FloatingDockPill(
-                        label = "JSON",
+                        label = "React",
+                        icon = Icons.Rounded.GraphicEq,
+                        accent = p.coralAccent,
+                        filled = state.audioReactorEnabled,
+                        onClick = { onHapticTick(); viewModel.toggleAudioReactor() },
+                        modifier = Modifier.testTag("voxel_dock_react_button")
+                    )
+                    FloatingDockPill(
+                        label = "Data",
                         icon = Icons.Rounded.DataObject,
                         accent = p.mosaicAccent,
                         filled = false,
@@ -614,6 +733,347 @@ private fun VoxelPreviewStage(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VoxelBuilderToolbarCard(
+    state: VoxelUiState,
+    viewModel: VoxelViewModel,
+    onHapticTick: () -> Unit
+) {
+    val p = PixelDeckTheme.palette
+    val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
+
+    Surface(
+        color = p.surface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (state.editTool != VoxelEditTool.VIEW) p.beatsAccent.copy(alpha = 0.55f) else p.bezel
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "3D TAP-TO-EDIT BUILDER",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (state.editTool != VoxelEditTool.VIEW) p.beatsAccent else p.inkMuted
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { onHapticTick(); viewModel.undo() },
+                        enabled = state.canUndo,
+                        modifier = Modifier.testTag("voxel_undo_button")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Undo,
+                            contentDescription = "Undo block edit",
+                            tint = if (state.canUndo) p.inkPrimary else p.inkMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { onHapticTick(); viewModel.redo() },
+                        enabled = state.canRedo,
+                        modifier = Modifier.testTag("voxel_redo_button")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Redo,
+                            contentDescription = "Redo block edit",
+                            tint = if (state.canRedo) p.inkPrimary else p.inkMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VoxelEditTool.entries.forEach { tool ->
+                    val selected = state.editTool == tool
+                    val toolIcon = when (tool) {
+                        VoxelEditTool.VIEW -> Icons.Rounded.ViewInAr
+                        VoxelEditTool.PAINT -> Icons.Rounded.Brush
+                        VoxelEditTool.ADD -> Icons.Rounded.AddBox
+                        VoxelEditTool.ERASE -> Icons.Rounded.DeleteOutline
+                    }
+                    Surface(
+                        onClick = { onHapticTick(); viewModel.selectEditTool(tool) },
+                        color = if (selected) p.beatsAccent else p.well,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, if (selected) p.beatsAccent else p.bezel),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("voxel_tool_${tool.name}")
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                toolIcon,
+                                contentDescription = tool.label,
+                                tint = if (selected) onAccent else p.inkSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = tool.label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (selected) onAccent else p.inkPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = state.editTool != VoxelEditTool.VIEW) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = state.mirrorX,
+                            onClick = { onHapticTick(); viewModel.toggleMirrorX() },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Flip, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = { Text("Mirror X", style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = p.surfaceElevated,
+                                selectedContainerColor = p.beatsAccent.copy(alpha = 0.22f),
+                                selectedLabelColor = p.beatsAccent,
+                                selectedLeadingIconColor = p.beatsAccent,
+                                labelColor = p.inkSecondary
+                            ),
+                            modifier = Modifier.testTag("voxel_mirror_x_chip")
+                        )
+                        if (state.editTool == VoxelEditTool.PAINT || state.editTool == VoxelEditTool.ADD) {
+                            FilterChip(
+                                selected = state.brushGlow,
+                                onClick = { onHapticTick(); viewModel.toggleBrushGlow() },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.LightMode, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text("Glow", style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = p.surfaceElevated,
+                                    selectedContainerColor = p.voxelAccent.copy(alpha = 0.22f),
+                                    selectedLabelColor = p.voxelAccent,
+                                    selectedLeadingIconColor = p.voxelAccent,
+                                    labelColor = p.inkSecondary
+                                ),
+                                modifier = Modifier.testTag("voxel_brush_glow_chip")
+                            )
+                        }
+                    }
+
+                    if (state.editTool == VoxelEditTool.PAINT || state.editTool == VoxelEditTool.ADD) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            VOXEL_EDITOR_SWATCHES.forEach { hex ->
+                                val color = remember(hex) { parseHexColor(hex) }
+                                val isSelected = state.brushColorHex.equals(hex, ignoreCase = true)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(CircleShape)
+                                        .clickable { onHapticTick(); viewModel.selectBrushColor(hex) }
+                                        .padding(4.dp)
+                                        .testTag("voxel_swatch_${hex.removePrefix("#")}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (isSelected) 32.dp else 26.dp)
+                                            .clip(CircleShape)
+                                            .background(color)
+                                            .border(
+                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                color = if (isSelected) Color.White else p.bezel,
+                                                shape = CircleShape
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoxelAudioReactorCard(
+    state: VoxelUiState,
+    audioLow: Float,
+    audioMid: Float,
+    audioHigh: Float,
+    isLoopPlaying: Boolean,
+    onToggleBeatLoop: () -> Unit,
+    onTriggerBeatPad: (Int) -> Unit,
+    onIntensityChange: (Float) -> Unit
+) {
+    val p = PixelDeckTheme.palette
+    val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
+
+    Surface(
+        color = p.surface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, p.coralAccent.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = p.coralAccent, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "VOXEL AUDIO REACTOR",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = p.coralAccent
+                    )
+                }
+                Text(
+                    text = if (isLoopPlaying) "LIVE SYNC" else "TAP PADS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isLoopPlaying) p.beatsAccent else p.inkMuted
+                )
+            }
+
+            // Live Low / Mid / High energy meters
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ReactorBandMeter("LOW · BOUNCE", audioLow, p.coralAccent, Modifier.weight(1f))
+                ReactorBandMeter("MID · EXPAND", audioMid, p.voxelAccent, Modifier.weight(1f))
+                ReactorBandMeter("HIGH · GLOW", audioHigh, p.beatsAccent, Modifier.weight(1f))
+            }
+
+            // Compact Mini Beat Bar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onToggleBeatLoop,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isLoopPlaying) p.coralAccent else p.surfaceElevated,
+                        contentColor = if (isLoopPlaying) onAccent else p.inkPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("voxel_mini_loop_button")
+                ) {
+                    Icon(
+                        if (isLoopPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isLoopPlaying) "Stop beat loop" else "Play beat loop",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isLoopPlaying) "Stop" else "Beat", maxLines = 1)
+                }
+
+                listOf("Kick" to 0, "Snare" to 1, "Hat" to 2, "Synth" to 4).forEach { (label, padIdx) ->
+                    Surface(
+                        onClick = { onTriggerBeatPad(padIdx) },
+                        color = p.well,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, p.bezel),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("voxel_mini_pad_$padIdx")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = p.inkPrimary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Intensity", style = MaterialTheme.typography.labelSmall, color = p.inkSecondary)
+                Slider(
+                    value = state.reactorIntensity,
+                    onValueChange = onIntensityChange,
+                    valueRange = 0.2f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = p.coralAccent,
+                        activeTrackColor = p.coralAccent,
+                        inactiveTrackColor = p.surfaceHigh
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("voxel_reactor_intensity_slider")
+                )
+                Text(
+                    text = "${(state.reactorIntensity * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.coralAccent
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReactorBandMeter(
+    label: String,
+    level: Float,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val p = PixelDeckTheme.palette
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = p.inkMuted, maxLines = 1)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(CircleShape)
+                .background(p.well)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(level.coerceIn(0.05f, 1f))
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
         }
     }
 }
@@ -1202,7 +1662,7 @@ private fun VoxelJsonModalContent(
 ) {
     val p = PixelDeckTheme.palette
     val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
-    val tabs = listOf("Export JSON", "Import JSON", "Three.js HTML")
+    val tabs = listOf("JSON", "Import", "HTML", "OBJ")
 
     Column(
         modifier = Modifier
@@ -1328,7 +1788,7 @@ private fun VoxelJsonModalContent(
                     Text("Load JSON Sculpture")
                 }
             }
-            else -> {
+            2 -> {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1358,6 +1818,38 @@ private fun VoxelJsonModalContent(
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Copy Standalone Three.js HTML")
+                }
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(p.well)
+                        .border(1.dp, p.bezel, RoundedCornerShape(14.dp))
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = state.exportedObj,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = p.inkSecondary
+                    )
+                }
+                Button(
+                    onClick = { onHapticTick(); onCopy(state.exportedObj, "Wavefront .OBJ") },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.beatsAccent, contentColor = onAccent),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("voxel_copy_obj_button")
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Copy Wavefront .OBJ Mesh")
                 }
             }
         }

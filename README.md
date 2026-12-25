@@ -23,18 +23,23 @@ PixelDeck packs three expressive creative studios into one pocket hardware-inspi
 - **Native PCM Audio Engine:** Low-latency `AudioTrack` synthesizer with 8-bit & 16-bit modes and live master volume control.
 - **Animated 8×20 LED Visualizers:** Every trigger pad pairs tactile press feedback and haptics with a real-time discrete LED meter.
 - **16-Step Loop Sequencer:** Toggle steps, randomize grooves with one tap, record live takes, and export WAV files directly to `Music/PixelDeck/`.
+- **Pattern Banks (A/B/C/D) & Song Chains:** Store 4 linked 16-step pattern banks per kit, copy banks forward, chain bars in any order (e.g., `A → A → B → C → D`), adjust groove with the **Swing slider**, lock BPM with **Tap Tempo**, and render full multi-bar **Song Chain WAV** tracks offline.
 
-### 2. Mosaic Stamps — Generative Poster Studio
-- **Deterministic Seed Engine:** Powered by a seeded Mulberry32 PRNG — identical seeds always reproduce the exact same artwork.
-- **Deep Visual Control:** Tune grid rows/columns, switch between 6 curated palettes, blend geometric vs. organic motifs, and toggle scalloped postage-stamp perforations.
-- **Lock, Inspect & Copy:** Long-press tiles to lock favorites while shuffling the rest, inspect full swatch breakdowns, copy seed strings, or export PNG posters and individual stamps to `Pictures/PixelDeck/`.
+### 2. Mosaic Stamps — Kinetic Poster & Print Studio
+- **Deterministic Seed Engine + 13 Vector Motifs:** Powered by a seeded Mulberry32 PRNG across geometric, architectural (*Sundial*, *Archway*, *Typo Mark*), and organic botanical motifs — identical seeds always reproduce the exact artwork.
+- **Kinetic Motion Posters (Beat-Synced Live Art):** Toggle **Kinetic** to animate stamps in real time with **Pulse**, **Spin**, **Ripple**, or **Color Shift** synced to live **Arcade Beats** telemetry, complete with an integrated **Mini Beat Bar**.
+- **AI Theme & Photo-to-Collection:** Pick a curated collection (*Retro Kyoto*, *Solar Punk*, *Bauhaus Print*, *Cyber Arcade*, *Nordic Press*, *Cobalt Air*), generate custom 5-color palettes and print specs with Gemini from any theme prompt, or extract dominant colors directly from any photo via the Android Photo Picker.
+- **Layered Motif Remixing:** Tap any tile to swap its motif across all 13 designs, rotate 90°, shift its colorway, override its postmark mark (*Clean*, *Wavy*, *Postmark*, *Airmail*), tune **Archival Paper Grain**, and auto-lock edits while shuffling the rest.
+- **Multi-Format Export & Print Studio:** Export **Poster PNG**, **Phone 9:20 Wallpaper (`1080×2400`)**, **Wide 16:10 (`1920×1200`)**, **Seamless Tile (`1024×1024`)**, individual **720×720 Icon PNGs**, or a **US Letter Printable Stamp Sheet PDF** with dashed scissor cut lines and corner crop marks saved to `Documents/PixelDeck/`.
 - **Cross-Studio Bridge:** Send any generated poster straight into **Voxel Studio** to extrude it into an interactive 3D relief sculpture.
 
 ### 3. Voxel Studio — 3D Sculpture Playground
 - **Native 60fps 3D Viewport:** Custom Jetpack Compose 3D renderer with drag-to-orbit, pinch-to-zoom, studio floor grid, directional/rim lighting moods, wireframe edge toggle, radial explode slider, glow halos, and auto-rotate — zero WebView or CDN failures.
 - **Built-in Starter Models:** Instantly explore and spin hand-crafted sculptures (*Sakura Shrine*, *Coastal Lighthouse*, *Synth Arcade Bot*, *Alpine Cabin*) right on launch.
 - **Exact-Block AI Morph ("Rebuild Same Blocks"):** Rearrange the exact same set of blocks from your current sculpture into a completely new shape (e.g., morph a shrine into a spaceship or castle) with a smooth 60fps flying-block transition.
-- **Prompt & JSON Modals:** Floating dock with live block counter, a Prompt modal (*New Sculpture* / *Rebuild Same Blocks*), and a 3-tab Data modal for **Export JSON**, **Import JSON** (with validation), and **Standalone Three.js HTML**.
+- **Interactive Tap-to-Edit 3D Builder:** Switch between **Orbit**, **Paint**, **Add**, and **Erase** directly on the 3D viewport with front-to-back face picking, 12 color swatches, **Glow** toggle, **Mirror X** symmetry, and full **Undo / Redo** history.
+- **Voxel Audio Reactor:** Sync live Arcade Beats low/mid/high audio telemetry straight into the 3D canvas to bounce, expand, and pulse glowing blocks — complete with an integrated **Mini Beat Bar** (loop toggle + Kick/Snare/Hat/Synth pads).
+- **Prompt & Data Export Modals:** Floating dock with live block counter, a Prompt modal (*New Sculpture* / *Rebuild Same Blocks*), and a 4-tab Data modal for **JSON**, **Import JSON** (with validation), **Three.js HTML**, and **Wavefront `.OBJ` Mesh** export.
 - **On-Device Photo Sculpt:** Convert any photo from the Android Photo Picker into a height-extruded 3D voxel relief locally.
 - **Nunito Typography:** Clean, rounded studio styling tuned for playful 3D creation.
 
@@ -97,10 +102,8 @@ app/src/main/java/com/example/
 
 ## Roadmap Ideas
 
-- **Cross-Studio Music Visualizer ("Voxel Audio Reactor"):** Drive 3D voxel block heights, bounce physics, and neon glow halos live from Arcade Beats' `PadTelemetry`.
-- **Interactive Tap-to-Paint / Block Editor:** Tap blocks in 3D space to recolor, delete, or stack new voxels manually, plus Undo/Redo history and mirror symmetry.
-- **Scene Share Cards & `.obj` / `.glb` Export:** Export turntable GIF/video clips, printable Mosaic PDF sheets, and standard 3D meshes for Blender or Minecraft-style tools.
-- **Live Beat Jam Layers & Song Chains:** Chain multiple 16-step patterns (A/B/C/D) into full chiptune tracks with swing control and live BPM tap tempo.
+- **Turntable Video & Motion Export:** Export spinning MP4/GIF clips of voxel sculptures and beat-synced Kinetic Mosaic poster loops.
+- **Live Song Stems & `.glb` Export:** Per-pad WAV stem exports in Arcade Beats and textured `.glb` 3D exports for game engines.
 
 ---
 
