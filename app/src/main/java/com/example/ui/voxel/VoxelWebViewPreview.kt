@@ -16,16 +16,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.data.model.VoxelLightingMood
 
 /**
- * Hardened embedded WebView hosting self-contained Gemini-generated HTML/Three.js voxel scenes.
- * Disables local file/content access and prevents parent ScrollViews from stealing orbit gestures.
+ * Hardened embedded WebView hosting interactive Three.js voxel scenes.
+ * Supports instant live lighting mood & explode-layer updates without reloading the page.
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun VoxelWebViewPreview(
     html: String,
     autoRotate: Boolean,
+    mood: VoxelLightingMood,
+    explodeAmount: Float,
     resetNonce: Int,
     onError: (String?) -> Unit,
     modifier: Modifier = Modifier
@@ -36,6 +39,19 @@ fun VoxelWebViewPreview(
     LaunchedEffect(autoRotate, webViewRef) {
         webViewRef?.evaluateJavascript(
             "window.__PIXELDECK__ && window.__PIXELDECK__.setAutoRotate($autoRotate);",
+            null
+        )
+    }
+
+    LaunchedEffect(mood, webViewRef) {
+        val js = "window.__PIXELDECK__ && window.__PIXELDECK__.setMood(" +
+            "'${mood.bgHex}','${mood.fogHex}','${mood.keyHex}','${mood.rimHex}','${mood.hemiSkyHex}','${mood.hemiGroundHex}');"
+        webViewRef?.evaluateJavascript(js, null)
+    }
+
+    LaunchedEffect(explodeAmount, webViewRef) {
+        webViewRef?.evaluateJavascript(
+            "window.__PIXELDECK__ && window.__PIXELDECK__.setExplode($explodeAmount);",
             null
         )
     }
@@ -91,6 +107,13 @@ fun VoxelWebViewPreview(
                             "window.__PIXELDECK__ && window.__PIXELDECK__.setAutoRotate($autoRotate);",
                             null
                         )
+                        view?.evaluateJavascript(
+                            "window.__PIXELDECK__ && window.__PIXELDECK__.setExplode($explodeAmount);",
+                            null
+                        )
+                        val moodJs = "window.__PIXELDECK__ && window.__PIXELDECK__.setMood(" +
+                            "'${mood.bgHex}','${mood.fogHex}','${mood.keyHex}','${mood.rimHex}','${mood.hemiSkyHex}','${mood.hemiGroundHex}');"
+                        view?.evaluateJavascript(moodJs, null)
                     }
                 }
                 webChromeClient = object : WebChromeClient() {

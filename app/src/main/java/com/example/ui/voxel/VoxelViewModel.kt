@@ -15,6 +15,8 @@ import com.example.data.local.StudioRepository
 import com.example.data.local.VoxelSceneEntity
 import com.example.data.model.VOXEL_STARTER_SAMPLES
 import com.example.data.model.VoxelAspectRatio
+import com.example.data.model.VoxelLightingMood
+import com.example.data.model.VoxelRenderMode
 import com.example.data.model.VoxelStarterSample
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -30,16 +32,23 @@ import kotlin.math.max
 private const val TAG = "VoxelViewModel"
 
 data class VoxelUiState(
+    val mode: VoxelRenderMode = VoxelRenderMode.AI_DIORAMA,
     val promptInput: String = VOXEL_STARTER_SAMPLES.first().prompt,
+    val useReferenceWithAi: Boolean = true,
     val selectedAspectRatio: VoxelAspectRatio = VoxelAspectRatio.SQUARE,
     val selectedStarterId: String? = VOXEL_STARTER_SAMPLES.first().id,
     val referenceBitmap: Bitmap? = null,
     val referenceSourceLabel: String = "Starter: ${VOXEL_STARTER_SAMPLES.first().title}",
-    val isGeneratingImage: Boolean = false,
+    val sculptGridSize: Int = 18,
+    val sculptDepth: Int = 6,
+    val lightingMood: VoxelLightingMood = VoxelLightingMood.STUDIO,
+    val explodeAmount: Float = 0f,
     val isSynthesizingScene: Boolean = false,
     val streamedChars: Int = 0,
     val generatedHtml: String? = null,
     val sceneTitle: String = VOXEL_STARTER_SAMPLES.first().title,
+    val sceneSummary: String? = null,
+    val blockCount: Int = 0,
     val autoRotate: Boolean = true,
     val isExpandedPreview: Boolean = false,
     val showCodeSheet: Boolean = false,
@@ -59,18 +68,41 @@ class VoxelViewModel(
     val uiState: StateFlow<VoxelUiState> = _uiState.asStateFlow()
 
     init {
-        selectStarterSample(VOXEL_STARTER_SAMPLES.first())
+        selectStarterSample(VOXEL_STARTER_SAMPLES.first(), autoSculpt = true)
+    }
+
+    fun onModeSelected(mode: VoxelRenderMode) {
+        _uiState.update { it.copy(mode = mode, errorMessage = null) }
+        if (mode == VoxelRenderMode.PHOTO_SCULPT && _uiState.value.referenceBitmap != null) {
+            sculptFromReference(silent = true)
+        }
     }
 
     fun onPromptChange(value: String) {
         _uiState.update { it.copy(promptInput = value, errorMessage = null) }
     }
 
-    fun onAspectRatioSelected(ratio: VoxelAspectRatio) {
-        _uiState.update { it.copy(selectedAspectRatio = ratio) }
+    fun onUseReferenceWithAiToggle(enabled: Boolean) {
+        _uiState.update { it.copy(useReferenceWithAi = enabled) }
     }
 
-    fun selectStarterSample(sample: VoxelStarterSample) {
+    fun onLightingMoodSelected(mood: VoxelLightingMood) {
+        _uiState.update { it.copy(lightingMood = mood) }
+    }
+
+    fun onExplodeChange(amount: Float) {
+        _uiState.update { it.copy(explodeAmount = amount.coerceIn(0f, 1f)) }
+    }
+
+    fun onSculptGridSizeChange(size: Int) {
+        _uiState.update { it.copy(sculptGridSize = size.coerceIn(12, 24)) }
+    }
+
+    fun onSculptDepthChange(depth: Int) {
+        _uiState.update { it.copy(sculptDepth = depth.coerceIn(3, 10)) }
+    }
+
+    fun selectStarterSample(sample: VoxelStarterSample, autoSculpt: Boolean = false) {
         viewModelScope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 BitmapFactory.decodeResource(appContext.resources, sample.drawableRes)
@@ -87,8 +119,29 @@ class VoxelViewModel(
                         errorMessage = null
                     )
                 }
+                if (autoSculpt || _uiState.value.mode == VoxelRenderMode.PHOTO_SCULPT) {
+                    sculptFromReference(silent = autoSculpt)
+                }
             }
         }
+    }
+
+    fun importMosaicPoster(bitmap: Bitmap, seed: String) {
+        val scaled = scaleBitmap(bitmap, 768)
+        _uiState.update {
+            it.copy(
+                mode = VoxelRenderMode.PHOTO_SCULPT,
+                promptInput = "Mid-century geometric mosaic stamp poster sculpture ($seed)",
+                selectedStarterId = null,
+                referenceBitmap = scaled,
+                referenceSourceLabel = "Mosaic Poster: $seed",
+                sceneTitle = "Mosaic $seed",
+                lightingMood = VoxelLightingMood.STUDIO,
+                explodeAmount = 0f,
+                errorMessage = null
+            )
+        }
+        sculptFromReference(silent = false)
     }
 
     fun applySamplePrompt(prompt: String) {
@@ -96,6 +149,8 @@ class VoxelViewModel(
             it.copy(
                 promptInput = prompt,
                 selectedStarterId = null,
+                useReferenceWithAi = false,
+                mode = VoxelRenderMode.AI_DIORAMA,
                 errorMessage = null
             )
         }
@@ -107,19 +162,21 @@ class VoxelViewModel(
                 val decoded = withContext(Dispatchers.IO) {
                     appContext.contentResolver.openInputStream(uri)?.use { stream ->
                         val raw = BitmapFactory.decodeStream(stream) ?: return@use null
-                        scaleBitmap(raw, 1024)
+                        scaleBitmap(raw, 768)
                     }
                 } ?: error("Could not decode the selected photo.")
                 _uiState.update {
                     it.copy(
                         referenceBitmap = decoded,
                         selectedStarterId = null,
+                        useReferenceWithAi = true,
                         referenceSourceLabel = "Uploaded photo",
-                        sceneTitle = "Custom Photo Voxel",
+                        sceneTitle = "Photo Voxel",
                         errorMessage = null,
-                        statusMessage = "Photo loaded — tap Build 3D Voxel Scene!"
+                        statusMessage = "Photo loaded & sculpted into 3D!"
                     )
                 }
+                sculptFromReference(silent = true)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed loading picked photo", e)
                 _uiState.update {
@@ -129,64 +186,52 @@ class VoxelViewModel(
         }
     }
 
-    fun generateReferenceImage() {
-        val prompt = _uiState.value.promptInput.trim()
-        if (prompt.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Enter a scene prompt first.") }
+    /** Instant 100%-free on-device photo-to-3D voxel sculpture. */
+    fun sculptFromReference(silent: Boolean = false) {
+        val s = _uiState.value
+        val bitmap = s.referenceBitmap ?: run {
+            if (!silent) {
+                _uiState.update { it.copy(errorMessage = "Upload a photo or pick a starter image first.") }
+            }
             return
         }
-        val ratio = _uiState.value.selectedAspectRatio
         viewModelScope.launch {
+            val (boxes, html) = withContext(Dispatchers.Default) {
+                val voxels = VoxelSceneBuilder.buildPhotoSculptBoxes(
+                    bitmap = bitmap,
+                    gridSize = s.sculptGridSize,
+                    maxReliefHeight = s.sculptDepth
+                )
+                val rendered = VoxelSceneBuilder.buildInteractiveThreeJsHtml(
+                    boxes = voxels,
+                    mood = s.lightingMood,
+                    title = s.sceneTitle
+                )
+                voxels to rendered
+            }
             _uiState.update {
                 it.copy(
-                    isGeneratingImage = true,
+                    generatedHtml = html,
+                    blockCount = boxes.size,
+                    sceneSummary = "On-device ${s.sculptGridSize}×${s.sculptGridSize} heightmap sculpture",
+                    explodeAmount = 0f,
+                    webViewError = null,
                     errorMessage = null,
-                    statusMessage = null
+                    statusMessage = if (silent) it.statusMessage else "Sculpted ${boxes.size} voxels locally (instant & free)!"
                 )
-            }
-            try {
-                val bmp = aiService.generateVoxelReferenceImage(prompt, ratio)
-                val shortTitle = prompt.split(" ").take(4).joinToString(" ").replaceFirstChar { it.uppercase() }
-                _uiState.update {
-                    it.copy(
-                        referenceBitmap = bmp,
-                        selectedStarterId = null,
-                        referenceSourceLabel = "AI Reference (${ratio.label})",
-                        sceneTitle = shortTitle,
-                        isGeneratingImage = false,
-                        statusMessage = "Reference image generated — ready to voxelize!"
-                    )
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Reference image generation timed out", e)
-                _uiState.update {
-                    it.copy(
-                        isGeneratingImage = false,
-                        errorMessage = "Reference image generation timed out after 60s. You can retry or pick a starter image/photo."
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Reference image generation failed", e)
-                _uiState.update {
-                    it.copy(
-                        isGeneratingImage = false,
-                        errorMessage = e.localizedMessage ?: "Image generation failed."
-                    )
-                }
             }
         }
     }
 
-    fun buildVoxelScene() {
+    /** Free-tier Gemini JSON diorama architect rendered by our local Three.js engine. */
+    fun buildAiDiorama() {
         val state = _uiState.value
-        val bitmap = state.referenceBitmap
-        if (bitmap == null) {
-            _uiState.update { it.copy(errorMessage = "Choose a starter art image, upload a photo, or generate a reference first.") }
+        val prompt = state.promptInput.trim()
+        if (prompt.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Enter a diorama description or tap a sample prompt.") }
             return
         }
-        val prompt = state.promptInput.trim().ifEmpty { "Interactive voxel miniature diorama" }
+        val refBitmap = if (state.useReferenceWithAi) state.referenceBitmap else null
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -198,38 +243,50 @@ class VoxelViewModel(
                 )
             }
             try {
-                val html = aiService.generateVoxelSceneHtml(
-                    referenceBitmap = bitmap,
+                val blueprint = aiService.generateVoxelBlueprint(
                     prompt = prompt,
-                    aspectRatioLabel = state.selectedAspectRatio.label,
+                    referenceBitmap = refBitmap,
                     onCharCount = { count ->
                         _uiState.update { it.copy(streamedChars = count) }
                     }
                 )
+                val html = withContext(Dispatchers.Default) {
+                    VoxelSceneBuilder.buildInteractiveThreeJsHtml(
+                        boxes = blueprint.boxes,
+                        mood = blueprint.mood,
+                        title = blueprint.title
+                    )
+                }
                 _uiState.update {
                     it.copy(
                         generatedHtml = html,
+                        sceneTitle = blueprint.title,
+                        sceneSummary = blueprint.summary,
+                        lightingMood = blueprint.mood,
+                        blockCount = blueprint.boxes.size,
+                        explodeAmount = 0f,
                         isSynthesizingScene = false,
                         autoRotate = true,
-                        statusMessage = "3D voxel scene live! Drag to orbit & pinch to zoom."
+                        statusMessage = "Built \"${blueprint.title}\" (${blueprint.boxes.size} voxel blocks)!"
                     )
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Voxel scene synthesis timed out", e)
+                Log.e(TAG, "AI voxel blueprint timed out", e)
                 _uiState.update {
                     it.copy(
                         isSynthesizingScene = false,
-                        errorMessage = "3D voxel scene synthesis timed out. Please try again."
+                        errorMessage = "AI diorama timed out. Try again or switch to instant Photo Sculpt."
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Voxel scene synthesis failed", e)
+                Log.e(TAG, "AI voxel blueprint failed", e)
+                val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unknown error"
                 _uiState.update {
                     it.copy(
                         isSynthesizingScene = false,
-                        errorMessage = e.localizedMessage ?: "Failed to synthesize voxel scene."
+                        errorMessage = "${e::class.simpleName}: $detail"
                     )
                 }
             }
@@ -241,7 +298,7 @@ class VoxelViewModel(
     }
 
     fun triggerCameraReset() {
-        _uiState.update { it.copy(cameraResetNonce = it.cameraResetNonce + 1) }
+        _uiState.update { it.copy(cameraResetNonce = it.cameraResetNonce + 1, explodeAmount = 0f) }
     }
 
     fun toggleExpandedPreview() {
@@ -264,7 +321,7 @@ class VoxelViewModel(
                 repository.saveVoxelScene(
                     title = s.sceneTitle.ifBlank { "Voxel Diorama" },
                     prompt = s.promptInput,
-                    aspectRatio = s.selectedAspectRatio.label,
+                    aspectRatio = "${s.blockCount} blocks",
                     referenceBitmap = s.referenceBitmap,
                     voxelHtml = html
                 )
@@ -280,17 +337,16 @@ class VoxelViewModel(
     fun loadSavedScene(entity: VoxelSceneEntity) {
         viewModelScope.launch {
             val bmp = repository.loadVoxelBitmap(entity.referenceImagePath)
-            val ratio = VoxelAspectRatio.entries.firstOrNull { it.label == entity.aspectRatio }
-                ?: VoxelAspectRatio.SQUARE
             _uiState.update {
                 it.copy(
                     promptInput = entity.prompt,
-                    selectedAspectRatio = ratio,
                     selectedStarterId = null,
                     referenceBitmap = bmp ?: it.referenceBitmap,
                     referenceSourceLabel = "Saved: ${entity.title}",
                     sceneTitle = entity.title,
+                    sceneSummary = entity.prompt,
                     generatedHtml = entity.voxelHtml,
+                    explodeAmount = 0f,
                     autoRotate = true,
                     errorMessage = null,
                     webViewError = null,

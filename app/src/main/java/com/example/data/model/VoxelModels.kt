@@ -3,11 +3,49 @@ package com.example.data.model
 import androidx.annotation.DrawableRes
 import com.example.R
 
+enum class VoxelRenderMode(val label: String) {
+    AI_DIORAMA("AI Diorama"),
+    PHOTO_SCULPT("Photo Sculpt")
+}
+
+enum class VoxelLightingMood(
+    val label: String,
+    val bgHex: String,
+    val fogHex: String,
+    val keyHex: String,
+    val rimHex: String,
+    val hemiSkyHex: String,
+    val hemiGroundHex: String
+) {
+    STUDIO("Studio", "#0E1014", "#0E1014", "#FFFFFF", "#5B9DFF", "#A9C8FF", "#1A1E28"),
+    SUNSET("Sunset", "#1C1420", "#1C1420", "#FFB36B", "#FF5E7E", "#FF9A76", "#23192D"),
+    NEON("Arcade", "#070B12", "#070B12", "#35F2B8", "#FF6B57", "#5B9DFF", "#120A1E"),
+    DAYLIGHT("Daylight", "#1B2430", "#1B2430", "#FFF8E7", "#8EC5FF", "#DFF1FF", "#2C3540")
+}
+
 enum class VoxelAspectRatio(val label: String, val ratioValue: Float) {
     SQUARE("1:1", 1f),
     STANDARD("4:3", 4f / 3f),
     WIDE("16:9", 16f / 9f)
 }
+
+data class VoxelBox(
+    val x: Int,
+    val y: Int,
+    val z: Int,
+    val w: Int = 1,
+    val h: Int = 1,
+    val d: Int = 1,
+    val colorHex: String,
+    val glow: Boolean = false
+)
+
+data class VoxelBlueprint(
+    val title: String,
+    val summary: String,
+    val mood: VoxelLightingMood,
+    val boxes: List<VoxelBox>
+)
 
 data class VoxelStarterSample(
     val id: String,
@@ -42,9 +80,10 @@ val VOXEL_STARTER_SAMPLES = listOf(
 )
 
 val VOXEL_SAMPLE_PROMPTS = listOf(
-    "Isometric floating sakura tea house with koi pond and red bridge",
-    "Mini cyberpunk rooftop noodle kiosk glowing in cyan and coral rain",
-    "Tiny desert canyon train station with vintage locomotive and cactus",
-    "Snowy alpine cabin with glowing fireplace chimney and pine trees",
-    "Retro cassette boombox opening into a miniature neon concert stage"
+    "Floating sakura tea house with koi pond and red bridge",
+    "Mini cyberpunk rooftop noodle kiosk with glowing lanterns",
+    "Tiny desert canyon train station with vintage locomotive",
+    "Snowy alpine cabin with glowing fireplace and pine trees",
+    "Retro cassette boombox opening into a miniature stage",
+    "Cozy wizard observatory tower under floating crystal moons"
 )

@@ -245,7 +245,14 @@ private fun PixelDeckNavHost(
             BeatsScreen(viewModel = beatsViewModel, isExpanded = isExpanded)
         }
         composable(ROUTE_MOSAIC) {
-            MosaicScreen(viewModel = mosaicViewModel, isExpanded = isExpanded)
+            MosaicScreen(
+                viewModel = mosaicViewModel,
+                isExpanded = isExpanded,
+                onSendToVoxel = { bitmap, seed ->
+                    voxelViewModel.importMosaicPoster(bitmap, seed)
+                    onNavigate(ROUTE_VOXEL)
+                }
+            )
         }
         composable(ROUTE_VOXEL) {
             VoxelScreen(viewModel = voxelViewModel, isExpanded = isExpanded)

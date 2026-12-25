@@ -13,7 +13,7 @@
     <string name="studio_mosaic_title">Mosaic Stamps</string>
     <string name="studio_mosaic_desc">Seedable mid-century stamp grids with tile locking, detail inspection &amp; PNG poster export.</string>
     <string name="studio_voxel_title">Voxel Studio</string>
-    <string name="studio_voxel_desc">Transform photos or AI concept art into interactive 3D Three.js voxel dioramas.</string>
+    <string name="studio_voxel_desc">Free AI 3D voxel dioramas, instant photo-to-3D sculpting, live lighting &amp; explode mode.</string>
     <string name="cd_back">Navigate back</string>
     <string name="cd_close">Close</string>
     <string name="cd_delete">Delete</string>

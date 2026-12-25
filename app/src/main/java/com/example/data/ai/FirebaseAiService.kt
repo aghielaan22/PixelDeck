@@ -5,17 +5,14 @@ import android.util.Log
 import com.example.data.model.SynthKit
 import com.example.data.model.SynthPadConfig
 import com.example.data.model.SynthWaveform
-import com.example.data.model.VoxelAspectRatio
+import com.example.data.model.VoxelBlueprint
+import com.example.data.model.VoxelBox
+import com.example.data.model.VoxelLightingMood
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.AspectRatio
-import com.google.firebase.ai.type.ImageConfig
-import com.google.firebase.ai.type.ImagePart
-import com.google.firebase.ai.type.ImageSize
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
@@ -33,9 +30,6 @@ import kotlin.math.max
 private const val TAG = "FirebaseAiService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val IMAGE_GEN_TIMEOUT_MS = 60_000L
-private const val VOXEL_PRIMARY_TIMEOUT_MS = 45_000L
-private const val VOXEL_FALLBACK_TIMEOUT_MS = 45_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -51,6 +45,10 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
+/**
+ * Free-tier Firebase AI Logic service.
+ * Uses only general-use Gemini models (no Blaze billing or paid image-gen models required).
+ */
 class FirebaseAiService {
 
     private val synthKitSchema = Schema.obj(
@@ -86,9 +84,44 @@ class FirebaseAiService {
         )
     )
 
+    private val voxelBlueprintSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Short diorama title (2-4 words)"),
+            "summary" to Schema.string(description = "One-sentence description of the voxel scene"),
+            "mood" to Schema.enumeration(
+                listOf("STUDIO", "SUNSET", "NEON", "DAYLIGHT"),
+                description = "Best lighting rig for this scene"
+            ),
+            "boxes" to Schema.array(
+                description = "40 to 75 colored cuboid voxel blocks centered around x=0, z=0 with base slab around y=0..1 and building up to y=16",
+                items = Schema.obj(
+                    properties = mapOf(
+                        "x" to Schema.integer(description = "Center X coordinate (-10 to 10)"),
+                        "y" to Schema.integer(description = "Center Y coordinate (0 to 16)"),
+                        "z" to Schema.integer(description = "Center Z coordinate (-10 to 10)"),
+                        "w" to Schema.integer(description = "Width X (1 to 16)"),
+                        "h" to Schema.integer(description = "Height Y (1 to 12)"),
+                        "d" to Schema.integer(description = "Depth Z (1 to 16)"),
+                        "c" to Schema.string(description = "Hex color like #E85D3F"),
+                        "g" to Schema.boolean(description = "True only for glowing lights, windows, lanterns, or LEDs")
+                    )
+                )
+            )
+        )
+    )
+
     private fun synthKitConfig(level: ThinkingLevel) = generationConfig {
         responseMimeType = "application/json"
         responseSchema = synthKitSchema
+        maxOutputTokens = 8192
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private fun voxelBlueprintConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = voxelBlueprintSchema
         maxOutputTokens = 8192
         thinkingConfig = thinkingConfig {
             thinkingLevel = level
@@ -109,42 +142,17 @@ class FirebaseAiService {
         )
     }
 
-    private fun voxelHtmlConfig(level: ThinkingLevel) = generationConfig {
-        maxOutputTokens = 16384
-        thinkingConfig = thinkingConfig {
-            thinkingLevel = level
-        }
-    }
-
     private val primaryVoxelModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
-            generationConfig = voxelHtmlConfig(ThinkingLevel.LOW)
+            generationConfig = voxelBlueprintConfig(ThinkingLevel.LOW)
         )
     }
 
     private val fallbackVoxelModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
-            generationConfig = voxelHtmlConfig(ThinkingLevel.MINIMAL)
-        )
-    }
-
-    private fun imageModelFor(ratio: VoxelAspectRatio): GenerativeModel {
-        val sdkRatio = when (ratio) {
-            VoxelAspectRatio.SQUARE -> AspectRatio.SQUARE_1x1
-            VoxelAspectRatio.STANDARD -> AspectRatio.LANDSCAPE_4x3
-            VoxelAspectRatio.WIDE -> AspectRatio.LANDSCAPE_16x9
-        }
-        return Firebase.ai.generativeModel(
-            modelName = "gemini-nano-banana-2.1",
-            generationConfig = generationConfig {
-                responseModalities = listOf(ResponseModality.IMAGE)
-                imageConfig = ImageConfig.builder()
-                    .setAspectRatio(sdkRatio)
-                    .setImageSize(ImageSize.SIZE_1K)
-                    .build()
-            }
+            generationConfig = voxelBlueprintConfig(ThinkingLevel.MINIMAL)
         )
     }
 
@@ -272,71 +280,46 @@ class FirebaseAiService {
         )
     }
 
-    suspend fun generateVoxelReferenceImage(prompt: String, ratio: VoxelAspectRatio): Bitmap {
-        val styledPrompt = """
-            Isometric 3D miniature diorama concept art, bold simplified blocky geometry ideal for voxelization,
-            crisp studio rim lighting, clean centered collectible floating base against dark #0E1014 background,
-            no text or labels: $prompt
-        """.trimIndent()
-
-        val model = imageModelFor(ratio)
-        val response = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
-            model.generateContent(styledPrompt)
-        }
-        val imagePart = response.candidates.firstOrNull()
-            ?.content?.parts?.filterIsInstance<ImagePart>()
-            ?.firstOrNull()
-
-        return imagePart?.image ?: error(
-            "No reference image was returned. Check Firebase Blaze billing or try a different prompt."
-        )
-    }
-
-    suspend fun generateVoxelSceneHtml(
-        referenceBitmap: Bitmap,
+    /**
+     * Generates a compact structured JSON 3D voxel blueprint using free-tier Gemini models.
+     * Much faster, smaller, and far more reliable than streaming raw HTML/Three.js code.
+     */
+    suspend fun generateVoxelBlueprint(
         prompt: String,
-        aspectRatioLabel: String,
+        referenceBitmap: Bitmap?,
         onCharCount: (Int) -> Unit
-    ): String {
-        val safeBitmap = scaleDownIfNeeded(referenceBitmap, 768)
+    ): VoxelBlueprint {
+        val safeBitmap = referenceBitmap?.let { scaleDownIfNeeded(it, 512) }
         val instruction = """
-            You are an expert Three.js voxel artist. Study the attached reference image carefully and recreate it as a rich,
-            colorful, interactive 3D VOXEL diorama scene in a SINGLE self-contained HTML document.
+            You are a master miniature voxel diorama architect.
+            Design a striking, recognizable, layered 3D voxel scene matching this concept:
+            "$prompt"
+            ${if (safeBitmap != null) "Match the silhouette, dominant colors, structure, props, and mood shown in the attached image." else ""}
 
-            Scene concept: "$prompt" (reference framing: $aspectRatioLabel).
-
-            Strict technical requirements:
-            1. Output ONLY raw HTML starting with <!DOCTYPE html> and ending with </html>. No markdown fences or prose.
-            2. Load Three.js r128 and OrbitControls from unpkg CDN:
-               <script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
-               <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-            3. Use a dark studio background (#0E1014) with subtle fog, soft hemisphere + directional key light + warm rim light.
-            4. Build the diorama out of lots of crisp instanced or grouped BoxGeometry voxels (1x1x1 cubes or stepped helpers)
-               capturing the silhouette, colors, architecture, water/roofs, props, glowing windows/lanterns/LEDs, and floating base seen in the image.
-               Add gentle ambient animation (e.g., bobbing water/clouds, pulsing emissive lights, or rotating beacon).
-            5. Configure OrbitControls with enableDamping = true, enableZoom = true, enableRotate = true, touch-friendly damping,
-               and sensible minDistance/maxDistance. Auto-rotate should start ON (autoRotateSpeed = 1.2).
-            6. Attach a control bridge on window:
-               window.__PIXELDECK__ = {
-                 resetCamera: function() { /* restore initial camera position & target */ },
-                 setAutoRotate: function(enabled) { controls.autoRotate = !!enabled; }
-               };
-            7. Resize cleanly on window resize and fill 100vw x 100vh with overflow: hidden and touch-action: none.
-            8. Avoid external textures, fonts, or fetch calls; use pure Three.js procedural materials.
+            Build it using 42 to 68 colored cuboid voxel blocks (x,y,z center coordinates, w,h,d integer sizes, c hex color, g glow boolean):
+            - Start with a handsome stepped floating diorama base/ground/water slab centered at x=0, z=0, y=0..1 (e.g. w=14..16, d=14..16).
+            - Add crisp layered architecture, roofs, trees, cliffs, bridges, stairs, boats, vehicles, or furniture.
+            - Place charming glowing accents (g=true) for windows, lanterns, beacons, neon signs, fire, or LEDs.
+            - Keep all coordinates tidy so blocks sit flush/connected rather than floating disconnectedly (except optional tiny clouds or stars).
+            - Choose rich, harmonious hex colors.
         """.trimIndent()
 
-        val rawHtml = runWithFallback(
+        val rawJson = runWithFallback(
             primary = primaryVoxelModel,
-            fallback = fallbackVoxelModel,
-            primaryTimeoutMs = VOXEL_PRIMARY_TIMEOUT_MS,
-            fallbackTimeoutMs = VOXEL_FALLBACK_TIMEOUT_MS
+            fallback = fallbackVoxelModel
         ) { model ->
             val sb = StringBuilder()
-            val req = content {
-                image(safeBitmap)
-                text(instruction)
+            val stream = if (safeBitmap != null) {
+                model.generateContentStream(
+                    content {
+                        image(safeBitmap)
+                        text(instruction)
+                    }
+                )
+            } else {
+                model.generateContentStream(instruction)
             }
-            model.generateContentStream(req).collect { chunk ->
+            stream.collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     sb.append(delta)
@@ -346,32 +329,59 @@ class FirebaseAiService {
             sb.toString()
         }
 
-        val cleaned = extractHtmlDocument(rawHtml)
-        if (!cleaned.contains("<html", ignoreCase = true) || !cleaned.contains("THREE", ignoreCase = false)) {
-            error("Gemini did not return a valid Three.js voxel HTML scene. Please try again.")
+        if (rawJson.isBlank()) {
+            error("Gemini returned an empty voxel blueprint.")
         }
-        return cleaned
+
+        return parseVoxelBlueprintJson(rawJson, prompt)
     }
 
-    private fun extractHtmlDocument(raw: String): String {
-        val trimmed = raw.trim()
-            .removePrefix("```html")
-            .removePrefix("```HTML")
-            .removePrefix("```")
-            .removeSuffix("```")
-            .trim()
-        val startIdx = trimmed.indexOf("<!DOCTYPE", ignoreCase = true)
-            .takeIf { it >= 0 }
-            ?: trimmed.indexOf("<html", ignoreCase = true)
-        return if (startIdx > 0) trimmed.substring(startIdx) else trimmed
+    private fun parseVoxelBlueprintJson(rawJson: String, fallbackPrompt: String): VoxelBlueprint {
+        val obj = JSONObject(rawJson)
+        val title = obj.optString("title", fallbackPrompt.split(" ").take(3).joinToString(" "))
+            .ifBlank { "Voxel Diorama" }
+        val summary = obj.optString("summary", fallbackPrompt).ifBlank { fallbackPrompt }
+        val moodStr = obj.optString("mood", "STUDIO")
+        val mood = VoxelLightingMood.entries.firstOrNull {
+            it.name.equals(moodStr, ignoreCase = true)
+        } ?: VoxelLightingMood.STUDIO
+
+        val boxesArr = obj.getJSONArray("boxes")
+        val boxes = mutableListOf<VoxelBox>()
+        for (i in 0 until boxesArr.length()) {
+            val b = boxesArr.optJSONObject(i) ?: continue
+            val hex = b.optString("c", "#5B9DFF")
+                .takeIf { it.matches(Regex("^#[0-9A-Fa-f]{6}$")) } ?: "#5B9DFF"
+            boxes.add(
+                VoxelBox(
+                    x = b.optInt("x", 0).coerceIn(-12, 12),
+                    y = b.optInt("y", 0).coerceIn(-2, 18),
+                    z = b.optInt("z", 0).coerceIn(-12, 12),
+                    w = b.optInt("w", 1).coerceIn(1, 18),
+                    h = b.optInt("h", 1).coerceIn(1, 14),
+                    d = b.optInt("d", 1).coerceIn(1, 18),
+                    colorHex = hex,
+                    glow = b.optBoolean("g", false)
+                )
+            )
+        }
+        if (boxes.isEmpty()) {
+            error("Gemini did not return any voxel blocks. Please try again.")
+        }
+        return VoxelBlueprint(title = title, summary = summary, mood = mood, boxes = boxes)
     }
 
     private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
         val largest = max(bitmap.width, bitmap.height)
-        if (largest <= maxDim) return bitmap
+        val working = if (bitmap.config == Bitmap.Config.ARGB_8888) {
+            bitmap
+        } else {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        }
+        if (largest <= maxDim) return working
         val scale = maxDim.toFloat() / largest.toFloat()
-        val w = (bitmap.width * scale).toInt().coerceAtLeast(1)
-        val h = (bitmap.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(bitmap, w, h, true)
+        val w = (working.width * scale).toInt().coerceAtLeast(1)
+        val h = (working.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(working, w, h, true)
     }
 }

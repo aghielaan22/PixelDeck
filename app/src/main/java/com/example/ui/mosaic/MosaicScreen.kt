@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,12 +85,14 @@ import com.example.ui.theme.InkMuted
 import com.example.ui.theme.InkPrimary
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.StampGold
+import com.example.ui.theme.VoxelCobalt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MosaicScreen(
     viewModel: MosaicViewModel,
     isExpanded: Boolean,
+    onSendToVoxel: ((android.graphics.Bitmap, String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -121,7 +124,8 @@ fun MosaicScreen(
                     MosaicControlsDeck(
                         state = state,
                         viewModel = viewModel,
-                        onExportPoster = { viewModel.exportPoster(context) }
+                        onExportPoster = { viewModel.exportPoster(context) },
+                        onSendToVoxel = onSendToVoxel
                     )
                 }
                 Box(
@@ -153,7 +157,8 @@ fun MosaicScreen(
                 MosaicControlsDeck(
                     state = state,
                     viewModel = viewModel,
-                    onExportPoster = { viewModel.exportPoster(context) }
+                    onExportPoster = { viewModel.exportPoster(context) },
+                    onSendToVoxel = onSendToVoxel
                 )
                 Spacer(Modifier.height(12.dp))
             }
@@ -324,7 +329,8 @@ private fun StampTileCell(
 private fun MosaicControlsDeck(
     state: MosaicUiState,
     viewModel: MosaicViewModel,
-    onExportPoster: () -> Unit
+    onExportPoster: () -> Unit,
+    onSendToVoxel: ((android.graphics.Bitmap, String) -> Unit)?
 ) {
     Surface(
         color = ConsoleSurface,
@@ -532,6 +538,32 @@ private fun MosaicControlsDeck(
                     }
                     Spacer(Modifier.width(6.dp))
                     Text("Download Poster PNG")
+                }
+            }
+
+            if (onSendToVoxel != null) {
+                OutlinedButton(
+                    onClick = {
+                        val bmp = StampCanvasRenderer.renderPosterBitmap(
+                            tiles = state.tiles,
+                            rows = state.rows,
+                            cols = state.cols,
+                            perforated = state.perforatedBorders,
+                            paletteId = state.paletteId,
+                            masterSeed = state.masterSeed
+                        )
+                        onSendToVoxel(bmp, state.masterSeed)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, VoxelCobalt.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("mosaic_send_to_voxel_button")
+                ) {
+                    Icon(Icons.Rounded.ViewInAr, contentDescription = null, tint = VoxelCobalt, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Sculpt Poster in 3D Voxel Studio", color = VoxelCobalt)
                 }
             }
         }

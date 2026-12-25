@@ -1,5 +1,6 @@
 package com.example.ui.voxel
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.ViewInAr
@@ -52,12 +54,15 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -67,7 +72,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -83,7 +87,8 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.VOXEL_SAMPLE_PROMPTS
 import com.example.data.model.VOXEL_STARTER_SAMPLES
-import com.example.data.model.VoxelAspectRatio
+import com.example.data.model.VoxelLightingMood
+import com.example.data.model.VoxelRenderMode
 import com.example.ui.theme.ConsoleBezel
 import com.example.ui.theme.ConsoleChassis
 import com.example.ui.theme.ConsoleSurface
@@ -104,6 +109,10 @@ fun VoxelScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboardManager = LocalClipboardManager.current
+
+    if (state.isExpandedPreview) {
+        BackHandler { viewModel.toggleExpandedPreview() }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -139,12 +148,12 @@ fun VoxelScreen(
             ) {
                 Column(
                     modifier = Modifier
-                        .weight(0.42f)
+                        .weight(0.44f)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     VoxelErrorBanner(state.errorMessage, viewModel::dismissError)
-                    VoxelControlsCard(
+                    VoxelModeControlsCard(
                         state = state,
                         viewModel = viewModel,
                         onUploadPhoto = {
@@ -157,7 +166,7 @@ fun VoxelScreen(
                 }
                 Column(
                     modifier = Modifier
-                        .weight(0.58f)
+                        .weight(0.56f)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -168,7 +177,7 @@ fun VoxelScreen(
                             .fillMaxWidth()
                             .height(440.dp)
                     )
-                    VoxelReferenceCard(state)
+                    VoxelRigControlsCard(state, viewModel)
                 }
             }
         } else {
@@ -185,10 +194,10 @@ fun VoxelScreen(
                     viewModel = viewModel,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(310.dp)
+                        .height(315.dp)
                 )
-                VoxelReferenceCard(state)
-                VoxelControlsCard(
+                VoxelRigControlsCard(state, viewModel)
+                VoxelModeControlsCard(
                     state = state,
                     viewModel = viewModel,
                     onUploadPhoto = {
@@ -229,7 +238,7 @@ fun VoxelScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Generated HTML / Three.js", style = MaterialTheme.typography.titleLarge, color = InkPrimary)
+                    Text("Runnable HTML / Three.js", style = MaterialTheme.typography.titleLarge, color = InkPrimary)
                     Row {
                         IconButton(
                             onClick = {
@@ -321,7 +330,7 @@ private fun VoxelPreviewStage(
                     ) {
                         CircularProgressIndicator(color = VoxelCobalt)
                         Text(
-                            text = "Synthesizing 3D Voxel Diorama...",
+                            text = "Designing 3D Voxel Blueprint...",
                             style = MaterialTheme.typography.titleMedium,
                             color = InkPrimary
                         )
@@ -331,7 +340,7 @@ private fun VoxelPreviewStage(
                             trackColor = ConsoleSurfaceElevated
                         )
                         Text(
-                            text = "${state.streamedChars} chars of Three.js streamed",
+                            text = "${state.streamedChars} chars streamed from Gemini (free tier)",
                             style = MaterialTheme.typography.labelSmall,
                             color = VoxelCobalt
                         )
@@ -341,6 +350,8 @@ private fun VoxelPreviewStage(
                     VoxelWebViewPreview(
                         html = state.generatedHtml,
                         autoRotate = state.autoRotate,
+                        mood = state.lightingMood,
+                        explodeAmount = state.explodeAmount,
                         resetNonce = state.cameraResetNonce,
                         onError = viewModel::onWebViewError,
                         modifier = Modifier.fillMaxSize()
@@ -351,7 +362,7 @@ private fun VoxelPreviewStage(
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(ConsoleWell.copy(alpha = 0.82f))
+                            .background(ConsoleWell.copy(alpha = 0.84f))
                             .border(1.dp, ConsoleBezel, RoundedCornerShape(14.dp)),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -395,38 +406,30 @@ private fun VoxelPreviewStage(
                         }
                     }
 
-                    if (!state.webViewError.isNullOrBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = "Preview warning: ${state.webViewError}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    } else {
-                        Surface(
-                            color = ConsoleWell.copy(alpha = 0.72f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = "Drag to orbit · Pinch to zoom",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = InkSecondary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
+                    // Bottom scene badge
+                    Surface(
+                        color = ConsoleWell.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = if (!state.webViewError.isNullOrBlank()) {
+                                "Preview warning: ${state.webViewError}"
+                            } else {
+                                "${state.sceneTitle} · ${state.blockCount} blocks"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (!state.webViewError.isNullOrBlank()) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                InkSecondary
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
                     }
                 }
                 else -> {
@@ -435,27 +438,10 @@ private fun VoxelPreviewStage(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(VoxelCobalt.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Rounded.ViewInAr,
-                                contentDescription = null,
-                                tint = VoxelCobalt,
-                                modifier = Modifier.size(30.dp)
-                            )
-                        }
+                        Icon(Icons.Rounded.ViewInAr, contentDescription = null, tint = VoxelCobalt, modifier = Modifier.size(34.dp))
+                        Text("Interactive 3D Voxel Stage", style = MaterialTheme.typography.titleMedium, color = InkPrimary)
                         Text(
-                            text = "Interactive 3D Voxel Stage",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = InkPrimary
-                        )
-                        Text(
-                            text = "Pick a starter art piece, upload a photo, or generate a reference — then tap Build 3D Voxel Scene.",
+                            "Build a free AI diorama or sculpt any photo locally into 3D.",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
@@ -467,69 +453,68 @@ private fun VoxelPreviewStage(
 }
 
 @Composable
-private fun VoxelReferenceCard(state: VoxelUiState) {
+private fun VoxelRigControlsCard(
+    state: VoxelUiState,
+    viewModel: VoxelViewModel
+) {
     Surface(
         color = ConsoleSurface,
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, ConsoleBezel),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(96.dp)
-                    .aspectRatio(state.selectedAspectRatio.ratioValue)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(ConsoleWell)
-                    .border(1.dp, ConsoleBezel, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                when {
-                    state.isGeneratingImage -> CircularProgressIndicator(
-                        color = VoxelCobalt,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(28.dp)
+                Text("LIVE STAGE RIG", style = MaterialTheme.typography.labelSmall, color = VoxelCobalt)
+                Text("Drag to orbit · Pinch to zoom", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VoxelLightingMood.entries.forEach { mood ->
+                    FilterChip(
+                        selected = state.lightingMood == mood,
+                        onClick = { viewModel.onLightingMoodSelected(mood) },
+                        label = { Text(mood.label, style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = ConsoleSurfaceElevated,
+                            selectedContainerColor = VoxelCobalt.copy(alpha = 0.22f),
+                            selectedLabelColor = VoxelCobalt,
+                            labelColor = InkSecondary
+                        ),
+                        modifier = Modifier.testTag("voxel_mood_${mood.name}")
                     )
-                    state.referenceBitmap != null -> Image(
-                        bitmap = state.referenceBitmap.asImageBitmap(),
-                        contentDescription = "Active voxel reference image",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    else -> Icon(Icons.Rounded.ViewInAr, contentDescription = null, tint = InkMuted)
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "STEP 1 · REFERENCE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VoxelCobalt
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.Layers, contentDescription = null, tint = VoxelCobalt, modifier = Modifier.size(18.dp))
+                Text("Explode", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                Slider(
+                    value = state.explodeAmount,
+                    onValueChange = viewModel::onExplodeChange,
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(thumbColor = VoxelCobalt, activeTrackColor = VoxelCobalt),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("voxel_explode_slider")
                 )
-                Text(
-                    text = if (state.isGeneratingImage) "Generating reference (30–60s)..." else state.referenceSourceLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = InkPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Framing: ${state.selectedAspectRatio.label}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = InkMuted
-                )
+                Text("${(state.explodeAmount * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = VoxelCobalt)
             }
         }
     }
 }
 
 @Composable
-private fun VoxelControlsCard(
+private fun VoxelModeControlsCard(
     state: VoxelUiState,
     viewModel: VoxelViewModel,
     onUploadPhoto: () -> Unit
@@ -546,7 +531,22 @@ private fun VoxelControlsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Scene Prompt & Framing", style = MaterialTheme.typography.titleMedium, color = InkPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VoxelRenderMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = state.mode == mode,
+                            onClick = { viewModel.onModeSelected(mode) },
+                            label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = ConsoleWell,
+                                selectedContainerColor = VoxelCobalt.copy(alpha = 0.22f),
+                                selectedLabelColor = VoxelCobalt,
+                                labelColor = InkSecondary
+                            ),
+                            modifier = Modifier.testTag("voxel_mode_${mode.name}")
+                        )
+                    }
+                }
                 FilledTonalIconButton(
                     onClick = onUploadPhoto,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -562,105 +562,173 @@ private fun VoxelControlsCard(
                 }
             }
 
-            OutlinedTextField(
-                value = state.promptInput,
-                onValueChange = viewModel::onPromptChange,
-                label = { Text("Describe your voxel diorama") },
-                maxLines = 3,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = VoxelCobalt,
-                    unfocusedBorderColor = ConsoleBezel,
-                    focusedContainerColor = ConsoleWell,
-                    unfocusedContainerColor = ConsoleWell,
-                    focusedTextColor = InkPrimary,
-                    unfocusedTextColor = InkPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("voxel_prompt_input")
-            )
-
-            // Aspect ratios
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VoxelAspectRatio.entries.forEach { ratio ->
-                    FilterChip(
-                        selected = state.selectedAspectRatio == ratio,
-                        onClick = { viewModel.onAspectRatioSelected(ratio) },
-                        label = { Text(ratio.label, style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = VoxelCobalt.copy(alpha = 0.2f),
-                            selectedLabelColor = VoxelCobalt
-                        ),
-                        modifier = Modifier.testTag("voxel_ratio_${ratio.label}")
-                    )
-                }
-            }
-
-            // Sample prompts
+            // Reference thumbnail bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ConsoleWell)
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                VOXEL_SAMPLE_PROMPTS.forEach { sample ->
-                    FilterChip(
-                        selected = state.promptInput == sample,
-                        onClick = { viewModel.applySamplePrompt(sample) },
-                        label = { Text(sample.take(28) + if (sample.length > 28) "…" else "", style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = ConsoleSurfaceElevated,
-                            selectedContainerColor = VoxelCobalt.copy(alpha = 0.2f),
-                            selectedLabelColor = VoxelCobalt,
-                            labelColor = InkSecondary
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ConsoleSurfaceElevated),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (state.referenceBitmap != null) {
+                        Image(
+                            bitmap = state.referenceBitmap.asImageBitmap(),
+                            contentDescription = "Active reference image",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(Icons.Rounded.ViewInAr, contentDescription = null, tint = InkMuted)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.referenceSourceLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = InkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (state.mode == VoxelRenderMode.PHOTO_SCULPT) {
+                            "100% local & offline · zero AI cost"
+                        } else if (state.useReferenceWithAi) {
+                            "Image guides Gemini blueprint"
+                        } else {
+                            "Text-only Gemini blueprint"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkMuted
+                    )
+                }
+                if (state.mode == VoxelRenderMode.AI_DIORAMA && state.referenceBitmap != null) {
+                    Switch(
+                        checked = state.useReferenceWithAi,
+                        onCheckedChange = viewModel::onUseReferenceWithAiToggle,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = ConsoleWell,
+                            checkedTrackColor = VoxelCobalt
                         )
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = viewModel::generateReferenceImage,
-                    enabled = !state.isGeneratingImage && !state.isSynthesizingScene,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, VoxelCobalt.copy(alpha = 0.7f)),
+            if (state.mode == VoxelRenderMode.AI_DIORAMA) {
+                OutlinedTextField(
+                    value = state.promptInput,
+                    onValueChange = viewModel::onPromptChange,
+                    label = { Text("Describe your 3D voxel diorama") },
+                    maxLines = 3,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = VoxelCobalt,
+                        unfocusedBorderColor = ConsoleBezel,
+                        focusedContainerColor = ConsoleWell,
+                        unfocusedContainerColor = ConsoleWell,
+                        focusedTextColor = InkPrimary,
+                        unfocusedTextColor = InkPrimary
+                    ),
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("voxel_generate_ref_button")
+                        .fillMaxWidth()
+                        .testTag("voxel_prompt_input")
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (state.isGeneratingImage) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = VoxelCobalt)
-                    } else {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = VoxelCobalt, modifier = Modifier.size(18.dp))
+                    VOXEL_SAMPLE_PROMPTS.forEach { sample ->
+                        FilterChip(
+                            selected = state.promptInput == sample,
+                            onClick = { viewModel.applySamplePrompt(sample) },
+                            label = { Text(sample.take(28) + if (sample.length > 28) "…" else "", style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = ConsoleSurfaceElevated,
+                                selectedContainerColor = VoxelCobalt.copy(alpha = 0.2f),
+                                selectedLabelColor = VoxelCobalt,
+                                labelColor = InkSecondary
+                            )
+                        )
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Text("Gen Ref", color = InkPrimary, maxLines = 1)
                 }
 
                 Button(
-                    onClick = viewModel::buildVoxelScene,
-                    enabled = !state.isSynthesizingScene && !state.isGeneratingImage && state.referenceBitmap != null,
+                    onClick = viewModel::buildAiDiorama,
+                    enabled = !state.isSynthesizingScene,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VoxelCobalt,
                         contentColor = ConsoleWell
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
-                        .weight(1.35f)
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("voxel_build_scene_button")
                 ) {
                     if (state.isSynthesizingScene) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ConsoleWell)
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = ConsoleWell)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Building Voxel Blueprint...")
                     } else {
-                        Icon(Icons.Rounded.ViewInAr, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Build AI 3D Diorama (Free)")
                     }
-                    Spacer(Modifier.width(6.dp))
-                    Text("Build 3D Voxel", maxLines = 1)
+                }
+            } else {
+                // Instant local Photo Sculpt sliders
+                Column {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Grid Resolution", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                        Text("${state.sculptGridSize}×${state.sculptGridSize}", style = MaterialTheme.typography.labelSmall, color = VoxelCobalt)
+                    }
+                    Slider(
+                        value = state.sculptGridSize.toFloat(),
+                        onValueChange = { viewModel.onSculptGridSizeChange(it.toInt()) },
+                        valueRange = 12f..24f,
+                        steps = 5,
+                        colors = SliderDefaults.colors(thumbColor = VoxelCobalt, activeTrackColor = VoxelCobalt)
+                    )
+                }
+                Column {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Relief Extrusion Depth", style = MaterialTheme.typography.labelSmall, color = InkMuted)
+                        Text("${state.sculptDepth} layers", style = MaterialTheme.typography.labelSmall, color = VoxelCobalt)
+                    }
+                    Slider(
+                        value = state.sculptDepth.toFloat(),
+                        onValueChange = { viewModel.onSculptDepthChange(it.toInt()) },
+                        valueRange = 3f..10f,
+                        steps = 6,
+                        colors = SliderDefaults.colors(thumbColor = VoxelCobalt, activeTrackColor = VoxelCobalt)
+                    )
+                }
+                Button(
+                    onClick = { viewModel.sculptFromReference(silent = false) },
+                    enabled = state.referenceBitmap != null,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = VoxelCobalt,
+                        contentColor = ConsoleWell
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("voxel_sculpt_now_button")
+                ) {
+                    Icon(Icons.Rounded.ViewInAr, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Sculpt Photo to 3D (Instant)")
                 }
             }
         }
@@ -674,7 +742,7 @@ private fun VoxelStarterCarousel(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "CURATED STARTER EXAMPLES",
+            text = "STARTER EXAMPLES (TAP TO SCULPT OR REMIX)",
             style = MaterialTheme.typography.labelSmall,
             color = InkMuted
         )
@@ -700,7 +768,7 @@ private fun VoxelStarterCarousel(
                     ),
                     modifier = Modifier
                         .width(142.dp)
-                        .clickable { viewModel.selectStarterSample(sample) }
+                        .clickable { viewModel.selectStarterSample(sample, autoSculpt = true) }
                         .testTag("voxel_starter_${sample.id}")
                 ) {
                     Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -721,11 +789,6 @@ private fun VoxelStarterCarousel(
                             color = if (selected) VoxelCobalt else InkPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = sample.aspectRatio.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = InkMuted
                         )
                     }
                 }
