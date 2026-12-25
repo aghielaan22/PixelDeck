@@ -17,7 +17,9 @@ import com.example.data.model.VOXEL_STARTER_SAMPLES
 import com.example.data.model.VoxelAspectRatio
 import com.example.data.model.VoxelBox
 import com.example.data.model.VoxelLightingMood
+import com.example.data.model.VoxelPromptMode
 import com.example.data.model.VoxelRenderMode
+import com.example.data.model.VoxelStarterModel
 import com.example.data.model.VoxelStarterSample
 import com.example.data.prefs.StudioSettings
 import kotlinx.coroutines.CancellationException
@@ -36,26 +38,37 @@ private const val TAG = "VoxelViewModel"
 data class VoxelUiState(
     val mode: VoxelRenderMode = VoxelRenderMode.AI_DIORAMA,
     val promptInput: String = VOXEL_STARTER_SAMPLES.first().prompt,
-    val useReferenceWithAi: Boolean = true,
+    val useReferenceWithAi: Boolean = false,
     val selectedAspectRatio: VoxelAspectRatio = VoxelAspectRatio.SQUARE,
-    val selectedStarterId: String? = VOXEL_STARTER_SAMPLES.first().id,
+    val selectedBuiltInId: String? = VoxelBuiltIns.all.first().id,
+    val selectedStarterId: String? = null,
     val referenceBitmap: Bitmap? = null,
-    val referenceSourceLabel: String = "Starter: ${VOXEL_STARTER_SAMPLES.first().title}",
+    val referenceSourceLabel: String = "Starter model: ${VoxelBuiltIns.all.first().title}",
     val sculptGridSize: Int = 18,
     val sculptDepth: Int = 6,
-    val lightingMood: VoxelLightingMood = VoxelLightingMood.STUDIO,
+    val lightingMood: VoxelLightingMood = VoxelBuiltIns.all.first().mood,
     val explodeAmount: Float = 0f,
     val isSynthesizingScene: Boolean = false,
+    val synthesisLabel: String = "Architecting 3D Sculpture...",
     val streamedChars: Int = 0,
-    val boxes: List<VoxelBox> = emptyList(),
+    val boxes: List<VoxelBox> = VoxelBuiltIns.all.first().boxes,
     val generatedHtml: String? = null,
-    val sceneTitle: String = VOXEL_STARTER_SAMPLES.first().title,
-    val sceneSummary: String? = null,
-    val blockCount: Int = 0,
+    val exportedJson: String = "",
+    val sceneTitle: String = VoxelBuiltIns.all.first().title,
+    val sceneSummary: String? = VoxelBuiltIns.all.first().subtitle,
+    val blockCount: Int = VoxelBuiltIns.all.first().boxes.size,
     val autoRotate: Boolean = true,
     val showWireframe: Boolean = true,
+    val showWelcomeBanner: Boolean = true,
     val isExpandedPreview: Boolean = false,
-    val showCodeSheet: Boolean = false,
+    // Modals
+    val showPromptModal: Boolean = false,
+    val promptModalMode: VoxelPromptMode = VoxelPromptMode.NEW_SCULPTURE,
+    val modalPromptText: String = "",
+    val showJsonModal: Boolean = false,
+    val jsonModalTab: Int = 0, // 0 = Export JSON, 1 = Import JSON, 2 = Three.js HTML
+    val importJsonText: String = "",
+    val jsonErrorMessage: String? = null,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
     val cameraResetNonce: Int = 0
@@ -73,7 +86,7 @@ class VoxelViewModel(
     private var appliedInitialDefaults = false
 
     init {
-        selectStarterSample(VOXEL_STARTER_SAMPLES.first(), autoSculpt = true)
+        loadBuiltInStarter(VoxelBuiltIns.all.first(), announce = false)
     }
 
     fun applySettingsDefaults(settings: StudioSettings) {
@@ -81,10 +94,50 @@ class VoxelViewModel(
         appliedInitialDefaults = true
         _uiState.update {
             it.copy(
-                lightingMood = settings.defaultVoxelMood,
                 autoRotate = settings.voxelAutoRotateDefault,
                 showWireframe = settings.voxelWireframeDefault
             )
+        }
+    }
+
+    fun dismissWelcomeBanner() {
+        _uiState.update { it.copy(showWelcomeBanner = false) }
+    }
+
+    fun loadBuiltInStarter(model: VoxelStarterModel, announce: Boolean = true) {
+        viewModelScope.launch {
+            val (html, json) = withContext(Dispatchers.Default) {
+                val h = VoxelSceneBuilder.buildInteractiveThreeJsHtml(
+                    boxes = model.boxes,
+                    mood = model.mood,
+                    title = model.title
+                )
+                val j = VoxelSceneBuilder.exportSculptureJson(
+                    title = model.title,
+                    summary = model.subtitle,
+                    mood = model.mood,
+                    boxes = model.boxes
+                )
+                h to j
+            }
+            _uiState.update {
+                it.copy(
+                    boxes = model.boxes,
+                    blockCount = model.boxes.size,
+                    sceneTitle = model.title,
+                    sceneSummary = model.subtitle,
+                    lightingMood = model.mood,
+                    selectedBuiltInId = model.id,
+                    selectedStarterId = null,
+                    referenceSourceLabel = "Starter model: ${model.title}",
+                    generatedHtml = html,
+                    exportedJson = json,
+                    explodeAmount = 0f,
+                    errorMessage = null,
+                    cameraResetNonce = it.cameraResetNonce + 1,
+                    statusMessage = if (announce) "Loaded \"${model.title}\" (${model.boxes.size} blocks)" else it.statusMessage
+                )
+            }
         }
     }
 
@@ -106,15 +159,16 @@ class VoxelViewModel(
     fun onLightingMoodSelected(mood: VoxelLightingMood) {
         _uiState.update { state ->
             val updatedHtml = if (state.boxes.isNotEmpty()) {
-                VoxelSceneBuilder.buildInteractiveThreeJsHtml(
-                    boxes = state.boxes,
-                    mood = mood,
-                    title = state.sceneTitle
-                )
+                VoxelSceneBuilder.buildInteractiveThreeJsHtml(state.boxes, mood, state.sceneTitle)
             } else {
                 state.generatedHtml
             }
-            state.copy(lightingMood = mood, generatedHtml = updatedHtml)
+            val updatedJson = if (state.boxes.isNotEmpty()) {
+                VoxelSceneBuilder.exportSculptureJson(state.sceneTitle, state.sceneSummary, mood, state.boxes)
+            } else {
+                state.exportedJson
+            }
+            state.copy(lightingMood = mood, generatedHtml = updatedHtml, exportedJson = updatedJson)
         }
     }
 
@@ -123,11 +177,121 @@ class VoxelViewModel(
     }
 
     fun onSculptGridSizeChange(size: Int) {
-        _uiState.update { it.copy(sculptGridSize = size.coerceIn(12, 24)) }
+        _uiState.update { it.copy(sculptGridSize = size.coerceIn(10, 24)) }
     }
 
     fun onSculptDepthChange(depth: Int) {
         _uiState.update { it.copy(sculptDepth = depth.coerceIn(3, 10)) }
+    }
+
+    // Prompt Modal controls
+    fun openPromptModal(mode: VoxelPromptMode) {
+        _uiState.update {
+            it.copy(
+                showWelcomeBanner = false,
+                showPromptModal = true,
+                promptModalMode = mode,
+                modalPromptText = if (mode == VoxelPromptMode.REBUILD_SAME_BLOCKS) "" else it.promptInput,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun closePromptModal() {
+        _uiState.update { it.copy(showPromptModal = false) }
+    }
+
+    fun onPromptModalModeChange(mode: VoxelPromptMode) {
+        _uiState.update { it.copy(promptModalMode = mode) }
+    }
+
+    fun onModalPromptTextChange(text: String) {
+        _uiState.update { it.copy(modalPromptText = text) }
+    }
+
+    fun submitPromptModal() {
+        val state = _uiState.value
+        val text = state.modalPromptText.trim()
+        if (text.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Enter a sculpture idea first.") }
+            return
+        }
+        _uiState.update { it.copy(showPromptModal = false, showWelcomeBanner = false) }
+        if (state.promptModalMode == VoxelPromptMode.REBUILD_SAME_BLOCKS) {
+            rebuildWithSameBlocks(text)
+        } else {
+            _uiState.update { it.copy(promptInput = text, useReferenceWithAi = false) }
+            buildAiDiorama(overridePrompt = text, ignoreReference = true)
+        }
+    }
+
+    // JSON Modal controls
+    fun openJsonModal(initialTab: Int = 0) {
+        val s = _uiState.value
+        val pretty = VoxelSceneBuilder.exportSculptureJson(s.sceneTitle, s.sceneSummary, s.lightingMood, s.boxes)
+        val html = if (s.generatedHtml != null) s.generatedHtml else {
+            VoxelSceneBuilder.buildInteractiveThreeJsHtml(s.boxes, s.lightingMood, s.sceneTitle)
+        }
+        _uiState.update {
+            it.copy(
+                showWelcomeBanner = false,
+                showJsonModal = true,
+                jsonModalTab = initialTab,
+                exportedJson = pretty,
+                generatedHtml = html,
+                jsonErrorMessage = null
+            )
+        }
+    }
+
+    fun closeJsonModal() {
+        _uiState.update { it.copy(showJsonModal = false, jsonErrorMessage = null) }
+    }
+
+    fun onJsonModalTabChange(tab: Int) {
+        _uiState.update { it.copy(jsonModalTab = tab, jsonErrorMessage = null) }
+    }
+
+    fun onImportJsonTextChange(text: String) {
+        _uiState.update { it.copy(importJsonText = text, jsonErrorMessage = null) }
+    }
+
+    fun importFromJson() {
+        val raw = _uiState.value.importJsonText
+        VoxelSceneBuilder.importSculptureJson(raw)
+            .onSuccess { bp ->
+                viewModelScope.launch {
+                    val (html, pretty) = withContext(Dispatchers.Default) {
+                        val h = VoxelSceneBuilder.buildInteractiveThreeJsHtml(bp.boxes, bp.mood, bp.title)
+                        val j = VoxelSceneBuilder.exportSculptureJson(bp.title, bp.summary, bp.mood, bp.boxes)
+                        h to j
+                    }
+                    _uiState.update {
+                        it.copy(
+                            boxes = bp.boxes,
+                            blockCount = bp.boxes.size,
+                            sceneTitle = bp.title,
+                            sceneSummary = bp.summary,
+                            lightingMood = bp.mood,
+                            selectedBuiltInId = null,
+                            selectedStarterId = null,
+                            generatedHtml = html,
+                            exportedJson = pretty,
+                            showJsonModal = false,
+                            importJsonText = "",
+                            jsonErrorMessage = null,
+                            explodeAmount = 0f,
+                            cameraResetNonce = it.cameraResetNonce + 1,
+                            statusMessage = "Imported \"${bp.title}\" (${bp.boxes.size} blocks)"
+                        )
+                    }
+                }
+            }
+            .onFailure { e ->
+                _uiState.update {
+                    it.copy(jsonErrorMessage = e.localizedMessage ?: "Invalid JSON format.")
+                }
+            }
     }
 
     fun selectStarterSample(sample: VoxelStarterSample, autoSculpt: Boolean = false) {
@@ -141,9 +305,11 @@ class VoxelViewModel(
                         promptInput = sample.prompt,
                         selectedAspectRatio = sample.aspectRatio,
                         selectedStarterId = sample.id,
+                        selectedBuiltInId = null,
                         referenceBitmap = bmp,
-                        referenceSourceLabel = "Starter: ${sample.title}",
+                        referenceSourceLabel = "Photo ref: ${sample.title}",
                         sceneTitle = sample.title,
+                        showWelcomeBanner = false,
                         errorMessage = null
                     )
                 }
@@ -161,11 +327,13 @@ class VoxelViewModel(
                 mode = VoxelRenderMode.PHOTO_SCULPT,
                 promptInput = "Mid-century geometric mosaic stamp poster sculpture ($seed)",
                 selectedStarterId = null,
+                selectedBuiltInId = null,
                 referenceBitmap = scaled,
                 referenceSourceLabel = "Mosaic Poster: $seed",
                 sceneTitle = "Mosaic $seed",
                 lightingMood = VoxelLightingMood.STUDIO,
                 explodeAmount = 0f,
+                showWelcomeBanner = false,
                 errorMessage = null
             )
         }
@@ -177,8 +345,10 @@ class VoxelViewModel(
             it.copy(
                 promptInput = prompt,
                 selectedStarterId = null,
+                selectedBuiltInId = null,
                 useReferenceWithAi = false,
                 mode = VoxelRenderMode.AI_DIORAMA,
+                showWelcomeBanner = false,
                 errorMessage = null
             )
         }
@@ -197,9 +367,11 @@ class VoxelViewModel(
                     it.copy(
                         referenceBitmap = decoded,
                         selectedStarterId = null,
+                        selectedBuiltInId = null,
                         useReferenceWithAi = true,
                         referenceSourceLabel = "Uploaded photo",
                         sceneTitle = "Photo Voxel",
+                        showWelcomeBanner = false,
                         errorMessage = null,
                         statusMessage = "Photo loaded & sculpted into 3D"
                     )
@@ -224,7 +396,7 @@ class VoxelViewModel(
             return
         }
         viewModelScope.launch {
-            val (boxes, html) = withContext(Dispatchers.Default) {
+            val (boxes, html, json) = withContext(Dispatchers.Default) {
                 val voxels = VoxelSceneBuilder.buildPhotoSculptBoxes(
                     bitmap = bitmap,
                     gridSize = s.sculptGridSize,
@@ -235,15 +407,23 @@ class VoxelViewModel(
                     mood = s.lightingMood,
                     title = s.sceneTitle
                 )
-                voxels to rendered
+                val j = VoxelSceneBuilder.exportSculptureJson(
+                    title = s.sceneTitle,
+                    summary = "On-device ${s.sculptGridSize}×${s.sculptGridSize} heightmap sculpture",
+                    mood = s.lightingMood,
+                    boxes = voxels
+                )
+                Triple(voxels, rendered, j)
             }
             _uiState.update {
                 it.copy(
                     boxes = boxes,
                     generatedHtml = html,
+                    exportedJson = json,
                     blockCount = boxes.size,
                     sceneSummary = "On-device ${s.sculptGridSize}×${s.sculptGridSize} heightmap sculpture",
                     explodeAmount = 0f,
+                    selectedBuiltInId = null,
                     errorMessage = null,
                     statusMessage = if (silent) it.statusMessage else "Sculpted ${boxes.size} voxel blocks locally"
                 )
@@ -252,18 +432,19 @@ class VoxelViewModel(
     }
 
     /** Gemini structured JSON diorama blueprint rendered natively at 60fps. */
-    fun buildAiDiorama() {
+    fun buildAiDiorama(overridePrompt: String? = null, ignoreReference: Boolean = false) {
         val state = _uiState.value
-        val prompt = state.promptInput.trim()
+        val prompt = (overridePrompt ?: state.promptInput).trim()
         if (prompt.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Enter a diorama description or tap a sample prompt.") }
+            _uiState.update { it.copy(errorMessage = "Enter a sculpture description or tap a sample prompt.") }
             return
         }
-        val refBitmap = if (state.useReferenceWithAi) state.referenceBitmap else null
+        val refBitmap = if (!ignoreReference && state.useReferenceWithAi) state.referenceBitmap else null
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isSynthesizingScene = true,
+                    synthesisLabel = "Architecting 3D Sculpture...",
                     streamedChars = 0,
                     errorMessage = null,
                     statusMessage = null
@@ -278,23 +459,24 @@ class VoxelViewModel(
                     }
                 )
                 if (blueprint.boxes.isEmpty()) {
-                    throw IllegalStateException("AI returned an empty scene blueprint. Try a different prompt.")
+                    throw IllegalStateException("AI returned an empty sculpture. Try another prompt.")
                 }
-                val html = withContext(Dispatchers.Default) {
-                    VoxelSceneBuilder.buildInteractiveThreeJsHtml(
-                        boxes = blueprint.boxes,
-                        mood = blueprint.mood,
-                        title = blueprint.title
-                    )
+                val (html, json) = withContext(Dispatchers.Default) {
+                    val h = VoxelSceneBuilder.buildInteractiveThreeJsHtml(blueprint.boxes, blueprint.mood, blueprint.title)
+                    val j = VoxelSceneBuilder.exportSculptureJson(blueprint.title, blueprint.summary, blueprint.mood, blueprint.boxes)
+                    h to j
                 }
                 _uiState.update {
                     it.copy(
                         boxes = blueprint.boxes,
                         generatedHtml = html,
+                        exportedJson = json,
                         sceneTitle = blueprint.title,
                         sceneSummary = blueprint.summary,
                         lightingMood = blueprint.mood,
                         blockCount = blueprint.boxes.size,
+                        selectedBuiltInId = null,
+                        selectedStarterId = null,
                         explodeAmount = 0f,
                         isSynthesizingScene = false,
                         cameraResetNonce = it.cameraResetNonce + 1,
@@ -306,7 +488,7 @@ class VoxelViewModel(
                 _uiState.update {
                     it.copy(
                         isSynthesizingScene = false,
-                        errorMessage = "AI diorama timed out. Try again or switch to instant Photo Sculpt."
+                        errorMessage = "AI sculpture timed out. Try again or pick a starter model."
                     )
                 }
             } catch (e: CancellationException) {
@@ -314,10 +496,75 @@ class VoxelViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "AI voxel blueprint failed", e)
                 val detail = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unknown error"
+                _uiState.update { it.copy(isSynthesizingScene = false, errorMessage = detail) }
+            }
+        }
+    }
+
+    /** Rebuilds the EXACT same set of blocks into a brand-new sculpture with smooth morph animation. */
+    fun rebuildWithSameBlocks(targetPrompt: String) {
+        val state = _uiState.value
+        val prompt = targetPrompt.trim()
+        if (prompt.isEmpty()) return
+        if (state.boxes.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Load a starter model or build a sculpture first.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSynthesizingScene = true,
+                    synthesisLabel = "Rebuilding exact ${state.boxes.size.coerceAtMost(96)} blocks...",
+                    streamedChars = 0,
+                    errorMessage = null,
+                    statusMessage = null
+                )
+            }
+            try {
+                val blueprint = aiService.rebuildVoxelBlueprintWithSameBlocks(
+                    currentTitle = state.sceneTitle,
+                    currentBoxes = state.boxes,
+                    targetPrompt = prompt,
+                    onCharCount = { count ->
+                        _uiState.update { it.copy(streamedChars = count) }
+                    }
+                )
+                val (html, json) = withContext(Dispatchers.Default) {
+                    val h = VoxelSceneBuilder.buildInteractiveThreeJsHtml(blueprint.boxes, blueprint.mood, blueprint.title)
+                    val j = VoxelSceneBuilder.exportSculptureJson(blueprint.title, blueprint.summary, blueprint.mood, blueprint.boxes)
+                    h to j
+                }
+                _uiState.update {
+                    it.copy(
+                        boxes = blueprint.boxes,
+                        generatedHtml = html,
+                        exportedJson = json,
+                        sceneTitle = blueprint.title,
+                        sceneSummary = blueprint.summary,
+                        lightingMood = blueprint.mood,
+                        blockCount = blueprint.boxes.size,
+                        selectedBuiltInId = null,
+                        explodeAmount = 0f,
+                        isSynthesizingScene = false,
+                        statusMessage = "Rebuilt into \"${blueprint.title}\" with exact ${blueprint.boxes.size} blocks!"
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Voxel rebuild timed out", e)
                 _uiState.update {
                     it.copy(
                         isSynthesizingScene = false,
-                        errorMessage = detail
+                        errorMessage = "Rebuild timed out. Try a shorter description."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Voxel rebuild failed", e)
+                _uiState.update {
+                    it.copy(
+                        isSynthesizingScene = false,
+                        errorMessage = e.localizedMessage ?: "Rebuild failed. Try again."
                     )
                 }
             }
@@ -340,18 +587,14 @@ class VoxelViewModel(
         _uiState.update { it.copy(isExpandedPreview = !it.isExpandedPreview) }
     }
 
-    fun setCodeSheetVisible(visible: Boolean) {
-        _uiState.update { it.copy(showCodeSheet = visible) }
-    }
-
     fun saveCurrentScene() {
         val s = _uiState.value
-        val html = s.generatedHtml ?: return
+        val html = s.generatedHtml ?: VoxelSceneBuilder.buildInteractiveThreeJsHtml(s.boxes, s.lightingMood, s.sceneTitle)
         viewModelScope.launch {
             runCatching {
                 repository.saveVoxelScene(
-                    title = s.sceneTitle.ifBlank { "Voxel Diorama" },
-                    prompt = s.promptInput,
+                    title = s.sceneTitle.ifBlank { "Voxel Sculpture" },
+                    prompt = s.sceneSummary ?: s.promptInput,
                     aspectRatio = "${s.blockCount} blocks",
                     referenceBitmap = s.referenceBitmap,
                     voxelHtml = html
@@ -378,12 +621,16 @@ class VoxelViewModel(
                     VoxelSceneBuilder.buildPhotoSculptBoxes(bmp, gridSize = 18, maxReliefHeight = 6)
                 }
             } else {
-                emptyList()
+                VoxelBuiltIns.all.first().boxes
+            }
+            val json = withContext(Dispatchers.Default) {
+                VoxelSceneBuilder.exportSculptureJson(entity.title, entity.prompt, VoxelLightingMood.STUDIO, finalBoxes)
             }
             _uiState.update {
                 it.copy(
                     promptInput = entity.prompt,
                     selectedStarterId = null,
+                    selectedBuiltInId = null,
                     referenceBitmap = bmp ?: it.referenceBitmap,
                     referenceSourceLabel = "Saved: ${entity.title}",
                     sceneTitle = entity.title,
@@ -391,7 +638,9 @@ class VoxelViewModel(
                     boxes = finalBoxes,
                     blockCount = finalBoxes.size,
                     generatedHtml = entity.voxelHtml,
+                    exportedJson = json,
                     explodeAmount = 0f,
+                    showWelcomeBanner = false,
                     cameraResetNonce = it.cameraResetNonce + 1,
                     errorMessage = null,
                     statusMessage = "Loaded \"${entity.title}\""

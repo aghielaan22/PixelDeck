@@ -15,12 +15,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -115,8 +113,7 @@ fun PixelDeckApp(
         StudioTab(ROUTE_HUB, R.string.nav_hub, Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, p.beatsAccent),
         StudioTab(ROUTE_BEATS, R.string.nav_beats, Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq, p.beatsAccent),
         StudioTab(ROUTE_MOSAIC, R.string.nav_mosaic, Icons.Rounded.AutoAwesomeMosaic, Icons.Outlined.AutoAwesomeMosaic, p.mosaicAccent),
-        StudioTab(ROUTE_VOXEL, R.string.nav_voxel, Icons.Rounded.ViewInAr, Icons.Outlined.ViewInAr, p.voxelAccent),
-        StudioTab(ROUTE_SETTINGS, R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings, p.coralAccent)
+        StudioTab(ROUTE_VOXEL, R.string.nav_voxel, Icons.Rounded.ViewInAr, Icons.Outlined.ViewInAr, p.voxelAccent)
     )
 
     fun navigateTo(route: String) {
@@ -297,7 +294,8 @@ private fun PixelDeckNavHost(
                 vaultState = hubState,
                 settingsRepository = container.settingsRepository,
                 onClearVault = { hubViewModel.clearAllVault() },
-                onResetDefaults = { container.settingsRepository.resetAll() }
+                onResetDefaults = { container.settingsRepository.resetAll() },
+                onBack = { navController.popBackStack() }
             )
         }
     }

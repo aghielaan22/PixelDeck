@@ -320,5 +320,89 @@ object VoxelSceneBuilder {
             }
         }.getOrDefault(emptyList())
     }
+
+    fun exportSculptureJson(
+        title: String,
+        summary: String?,
+        mood: VoxelLightingMood,
+        boxes: List<VoxelBox>
+    ): String {
+        val root = JSONObject().apply {
+            put("title", title.ifBlank { "Voxel Sculpture" })
+            put("summary", summary.orEmpty())
+            put("mood", mood.name)
+            put("blockCount", boxes.size)
+            val arr = JSONArray()
+            boxes.forEach { b ->
+                arr.put(
+                    JSONObject().apply {
+                        put("x", b.x)
+                        put("y", b.y)
+                        put("z", b.z)
+                        put("w", b.w)
+                        put("h", b.h)
+                        put("d", b.d)
+                        put("c", b.colorHex)
+                        put("g", b.glow)
+                    }
+                )
+            }
+            put("boxes", arr)
+        }
+        return root.toString(2)
+    }
+
+    fun importSculptureJson(rawJson: String): Result<com.example.data.model.VoxelBlueprint> = runCatching {
+        val trimmed = rawJson.trim()
+        require(trimmed.isNotEmpty()) { "Paste a voxel JSON payload first." }
+        val boxesArr: JSONArray
+        val title: String
+        val summary: String
+        val mood: VoxelLightingMood
+
+        if (trimmed.startsWith("[")) {
+            boxesArr = JSONArray(trimmed)
+            title = "Imported Sculpture"
+            summary = "Loaded from JSON array"
+            mood = VoxelLightingMood.STUDIO
+        } else {
+            val obj = JSONObject(trimmed)
+            boxesArr = obj.optJSONArray("boxes")
+                ?: throw IllegalArgumentException("JSON must contain a \"boxes\" array.")
+            title = obj.optString("title", "Imported Sculpture").ifBlank { "Imported Sculpture" }
+            summary = obj.optString("summary", "Imported voxel creation")
+            val moodStr = obj.optString("mood", "STUDIO")
+            mood = VoxelLightingMood.entries.firstOrNull {
+                it.name.equals(moodStr, ignoreCase = true)
+            } ?: VoxelLightingMood.STUDIO
+        }
+
+        val parsed = mutableListOf<VoxelBox>()
+        for (i in 0 until boxesArr.length()) {
+            val b = boxesArr.optJSONObject(i) ?: continue
+            val rawColor = b.optString("c", b.optString("color", "#5B9DFF"))
+            val safeColor = if (rawColor.matches(Regex("^#[0-9A-Fa-f]{6}$"))) rawColor else "#5B9DFF"
+            parsed.add(
+                VoxelBox(
+                    x = b.optInt("x", 0).coerceIn(-20, 20),
+                    y = b.optInt("y", 0).coerceIn(-4, 24),
+                    z = b.optInt("z", 0).coerceIn(-20, 20),
+                    w = b.optInt("w", 1).coerceIn(1, 20),
+                    h = b.optInt("h", 1).coerceIn(1, 20),
+                    d = b.optInt("d", 1).coerceIn(1, 20),
+                    colorHex = safeColor,
+                    glow = b.optBoolean("g", b.optBoolean("glow", false))
+                )
+            )
+        }
+        require(parsed.isNotEmpty()) { "No valid voxel blocks found in JSON." }
+        com.example.data.model.VoxelBlueprint(
+            title = title,
+            summary = summary,
+            mood = mood,
+            boxes = parsed
+        )
+    }
 }
+
 

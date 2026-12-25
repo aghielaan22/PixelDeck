@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -59,6 +60,28 @@ fun NativeVoxelCanvas(
     var zoom by remember { mutableFloatStateOf(1f) }
     var animTime by remember { mutableFloatStateOf(0f) }
 
+    var prevBoxes by remember { mutableStateOf(boxes) }
+    var morphProgress by remember { mutableFloatStateOf(1f) }
+
+    LaunchedEffect(boxes) {
+        if (prevBoxes !== boxes) {
+            if (prevBoxes.isNotEmpty() && prevBoxes.size == boxes.size) {
+                morphProgress = 0f
+                val startNanos = androidx.compose.runtime.withFrameNanos { it }
+                val durationNanos = 950_000_000L
+                while (morphProgress < 1f) {
+                    val now = androidx.compose.runtime.withFrameNanos { it }
+                    val t = ((now - startNanos).toFloat() / durationNanos.toFloat()).coerceIn(0f, 1f)
+                    // Smooth cubic ease-in-out
+                    morphProgress = if (t < 0.5f) 4f * t * t * t else 1f - ((-2f * t + 2f) * (-2f * t + 2f) * (-2f * t + 2f)) / 2f
+                }
+            } else {
+                morphProgress = 1f
+            }
+            prevBoxes = boxes
+        }
+    }
+
     LaunchedEffect(resetNonce) {
         if (resetNonce > 0) {
             yaw = 0.68f
@@ -83,9 +106,11 @@ fun NativeVoxelCanvas(
         }
     }
 
+    val renderBoxes = boxes
+
     // Pre-compute normalized bounds so every AI diorama & photo sculpt frames centered and large
-    val normalized = remember(boxes) {
-        if (boxes.isEmpty()) {
+    val normalized = remember(renderBoxes) {
+        if (renderBoxes.isEmpty()) {
             null
         } else {
             var minX = Float.MAX_VALUE
@@ -94,7 +119,7 @@ fun NativeVoxelCanvas(
             var maxY = -Float.MAX_VALUE
             var minZ = Float.MAX_VALUE
             var maxZ = -Float.MAX_VALUE
-            boxes.forEach { b ->
+            renderBoxes.forEach { b ->
                 val hx = b.w.coerceAtLeast(1) / 2f
                 val hy = b.h.coerceAtLeast(1) / 2f
                 val hz = b.d.coerceAtLeast(1) / 2f
@@ -119,8 +144,8 @@ fun NativeVoxelCanvas(
     val skyColor = remember(mood) { Color(android.graphics.Color.parseColor(mood.hemiSkyHex)) }
     val groundColor = remember(mood) { Color(android.graphics.Color.parseColor(mood.hemiGroundHex)) }
 
-    val parsedColors = remember(boxes) {
-        boxes.map { b ->
+    val parsedColors = remember(renderBoxes) {
+        renderBoxes.map { b ->
             runCatching { Color(android.graphics.Color.parseColor(b.colorHex)) }
                 .getOrDefault(Color(0xFF5B9DFF))
         }
@@ -201,13 +226,35 @@ fun NativeVoxelCanvas(
         val faces = ArrayList<ProjectedFace>(boxes.size * 3)
         val spread = explodeAmount * span * 0.42f
 
+        val isMorphing = morphProgress < 0.999f && prevBoxes.size == boxes.size
+        val morphArc = if (isMorphing) sin(morphProgress * PI.toFloat()) * (span * 0.22f) else 0f
+
         for (i in boxes.indices) {
             val b = boxes[i]
             val baseColor = parsedColors[i]
 
-            val relX = b.x - center.x
-            val relY = b.y - center.y
-            val relZ = b.z - center.z
+            val bx = if (isMorphing) {
+                val src = prevBoxes[i]
+                src.x + (b.x - src.x) * morphProgress
+            } else {
+                b.x.toFloat()
+            }
+            val by = if (isMorphing) {
+                val src = prevBoxes[i]
+                src.y + (b.y - src.y) * morphProgress + morphArc * (0.5f + 0.5f * sin(i * 0.9f))
+            } else {
+                b.y.toFloat()
+            }
+            val bz = if (isMorphing) {
+                val src = prevBoxes[i]
+                src.z + (b.z - src.z) * morphProgress
+            } else {
+                b.z.toFloat()
+            }
+
+            val relX = bx - center.x
+            val relY = by - center.y
+            val relZ = bz - center.z
             val dirLen = sqrt(relX * relX + relY * relY + relZ * relZ)
             val dx = if (dirLen > 0.01f) relX / dirLen else 0f
             val dy = if (dirLen > 0.01f) relY / dirLen else 1f

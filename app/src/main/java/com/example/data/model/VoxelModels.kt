@@ -4,8 +4,13 @@ import androidx.annotation.DrawableRes
 import com.example.R
 
 enum class VoxelRenderMode(val label: String) {
-    AI_DIORAMA("AI Diorama"),
+    AI_DIORAMA("AI Sculpture"),
     PHOTO_SCULPT("Photo Sculpt")
+}
+
+enum class VoxelPromptMode(val label: String) {
+    NEW_SCULPTURE("New Sculpture"),
+    REBUILD_SAME_BLOCKS("Rebuild Same Blocks")
 }
 
 enum class VoxelLightingMood(
@@ -44,6 +49,15 @@ data class VoxelBlueprint(
     val title: String,
     val summary: String,
     val mood: VoxelLightingMood,
+    val boxes: List<VoxelBox>
+)
+
+data class VoxelStarterModel(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val mood: VoxelLightingMood,
+    val accentHex: String,
     val boxes: List<VoxelBox>
 )
 
@@ -86,4 +100,13 @@ val VOXEL_SAMPLE_PROMPTS = listOf(
     "Snowy alpine cabin with glowing fireplace and pine trees",
     "Retro cassette boombox opening into a miniature stage",
     "Cozy wizard observatory tower under floating crystal moons"
+)
+
+val VOXEL_REBUILD_PROMPTS = listOf(
+    "Futuristic spaceship cruiser",
+    "Cute sitting cat figurine",
+    "Medieval castle keep with towers",
+    "Retro racing sports car",
+    "Cozy treehouse lookout",
+    "Miniature city skyline"
 )

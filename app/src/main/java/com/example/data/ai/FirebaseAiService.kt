@@ -24,6 +24,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.max
 
@@ -368,6 +369,135 @@ class FirebaseAiService {
             error("Gemini did not return any voxel blocks. Please try again.")
         }
         return VoxelBlueprint(title = title, summary = summary, mood = mood, boxes = boxes)
+    }
+
+    /**
+     * Rebuilds the exact current set of voxel blocks into a completely new target sculpture.
+     * Maps every returned (id, x, y, z) placement straight back to the original block list so
+     * the exact block count, dimensions, and colors are mathematically guaranteed to match.
+     */
+    suspend fun rebuildVoxelBlueprintWithSameBlocks(
+        currentTitle: String,
+        currentBoxes: List<VoxelBox>,
+        targetPrompt: String,
+        onCharCount: (Int) -> Unit
+    ): VoxelBlueprint {
+        if (currentBoxes.isEmpty()) {
+            error("There are no blocks to rebuild yet.")
+        }
+        val cappedBoxes = currentBoxes.take(96)
+        val inventoryLines = cappedBoxes.mapIndexed { idx, b ->
+            "id=$idx size=${b.w}x${b.h}x${b.d} color=${b.colorHex}${if (b.glow) " glow" else ""}"
+        }.joinToString("\n")
+
+        val morphSchema = Schema.obj(
+            properties = mapOf(
+                "title" to Schema.string(description = "Short punchy title for the rebuilt sculpture"),
+                "summary" to Schema.string(description = "One-line description of how the blocks were rearranged"),
+                "mood" to Schema.enumeration(
+                    listOf("STUDIO", "SUNSET", "NEON", "DAYLIGHT"),
+                    description = "Best lighting mood for the new shape"
+                ),
+                "placements" to Schema.array(
+                    description = "Exactly one placement for each input block id (0..${cappedBoxes.lastIndex})",
+                    items = Schema.obj(
+                        properties = mapOf(
+                            "id" to Schema.integer(description = "Original block id"),
+                            "x" to Schema.integer(description = "New integer X coordinate (-10..10)"),
+                            "y" to Schema.integer(description = "New integer Y coordinate (0..18)"),
+                            "z" to Schema.integer(description = "New integer Z coordinate (-10..10)")
+                        ),
+                        optionalProperties = emptyList()
+                    )
+                )
+            ),
+            optionalProperties = emptyList()
+        )
+
+        val morphModel = Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                maxOutputTokens = 6144
+                responseMimeType = "application/json"
+                responseSchema = morphSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            }
+        )
+        val morphFallback = Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                maxOutputTokens = 6144
+                responseMimeType = "application/json"
+                responseSchema = morphSchema
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
+        )
+
+        val instruction = """
+            You are a master LEGO/voxel sculpture architect doing a "same-bricks rebuild" challenge.
+            You currently have "$currentTitle" made of EXACTLY ${cappedBoxes.size} blocks listed below.
+            Rearrange ALL ${cappedBoxes.size} blocks to form a recognizable, charming 3D sculpture of:
+            "$targetPrompt"
+
+            STRICT RULES:
+            - Do NOT add, drop, resize, or recolor any block — keep exact id, size, and color.
+            - Place bright/glow blocks as lights, windows, eyes, thrusters, or accents.
+            - Place dark/large slabs as base, chassis, roof, or structural core.
+            - Output one placement entry for every id from 0 to ${cappedBoxes.lastIndex}.
+            - Keep blocks tightly assembled and centered around x=0, z=0, resting at y>=0.
+
+            CURRENT BLOCK INVENTORY:
+            $inventoryLines
+        """.trimIndent()
+
+        val rawJson = runWithFallback(
+            primary = morphModel,
+            fallback = morphFallback
+        ) { model ->
+            val sb = StringBuilder()
+            model.generateContentStream(instruction).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    sb.append(delta)
+                    onCharCount(sb.length)
+                }
+            }
+            sb.toString()
+        }
+
+        val obj = JSONObject(rawJson)
+        val title = obj.optString("title", targetPrompt.split(" ").take(3).joinToString(" "))
+            .ifBlank { "Rebuilt Sculpture" }
+        val summary = obj.optString("summary", "Rebuilt from ${cappedBoxes.size} original blocks").ifBlank { targetPrompt }
+        val moodStr = obj.optString("mood", "STUDIO")
+        val mood = VoxelLightingMood.entries.firstOrNull {
+            it.name.equals(moodStr, ignoreCase = true)
+        } ?: VoxelLightingMood.STUDIO
+
+        val placementsArr = obj.optJSONArray("placements") ?: JSONArray()
+        val mapped = cappedBoxes.toMutableList()
+        for (i in 0 until placementsArr.length()) {
+            val p = placementsArr.optJSONObject(i) ?: continue
+            val id = p.optInt("id", -1)
+            if (id in mapped.indices) {
+                val orig = mapped[id]
+                mapped[id] = orig.copy(
+                    x = p.optInt("x", orig.x).coerceIn(-12, 12),
+                    y = p.optInt("y", orig.y).coerceIn(0, 18),
+                    z = p.optInt("z", orig.z).coerceIn(-12, 12)
+                )
+            }
+        }
+        return VoxelBlueprint(
+            title = title,
+            summary = summary,
+            mood = mood,
+            boxes = mapped
+        )
     }
 
     private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
