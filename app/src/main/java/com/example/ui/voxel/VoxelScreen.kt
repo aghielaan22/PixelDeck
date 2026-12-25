@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -99,6 +100,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -1710,6 +1712,36 @@ private fun VoxelJsonModalContent(
                     }
                 )
             }
+        }
+
+        val ctx = LocalContext.current
+        OutlinedButton(
+            onClick = { onHapticTick(); viewModel.exportTurntableVideo(ctx) },
+            enabled = !state.isRecordingVideo && state.boxes.isNotEmpty(),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, p.coralAccent.copy(alpha = 0.7f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("voxel_export_mp4_button")
+        ) {
+            if (state.isRecordingVideo) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = p.coralAccent)
+                Spacer(Modifier.width(8.dp))
+                Text("Recording Turntable (${(state.videoProgress * 100).toInt()}%)…", color = p.coralAccent)
+            } else {
+                Icon(Icons.Rounded.Videocam, contentDescription = null, tint = p.coralAccent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Export 3D Turntable MP4", color = p.coralAccent)
+            }
+        }
+        if (state.isRecordingVideo) {
+            LinearProgressIndicator(
+                progress = { state.videoProgress },
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                color = p.coralAccent,
+                trackColor = p.surfaceHigh
+            )
         }
 
         when (state.jsonModalTab) {

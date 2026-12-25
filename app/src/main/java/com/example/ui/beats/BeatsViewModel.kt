@@ -32,6 +32,7 @@ data class BeatsUiState(
     val isGeneratingKit: Boolean = false,
     val isExportingWav: Boolean = false,
     val isExportingSongWav: Boolean = false,
+    val isExportingStems: Boolean = false,
     val showSequencerSheet: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null
@@ -50,6 +51,7 @@ class BeatsViewModel(
 
     private var appliedInitialDefaults = false
     private val tapTimestamps = ArrayDeque<Long>()
+    private val grooveTapStartMs = mutableListOf<Long>()
 
     init {
         synthEngine.updateKit(_uiState.value.activeKit)
@@ -77,6 +79,56 @@ class BeatsViewModel(
 
     fun triggerPad(padIndex: Int) {
         synthEngine.triggerPad(padIndex)
+    }
+
+    fun setXyFx(cutoff: Float, drive: Float, active: Boolean) {
+        synthEngine.setXyFx(cutoff, drive, active)
+    }
+
+    fun renderActiveKitPcm(durationSec: Float): ShortArray =
+        synthEngine.renderLoopPcm(_uiState.value.activeKit, durationSec)
+
+    /**
+     * Captures rhythmic taps and quantizes them into a fresh 16-step Kick row
+     * on the active pattern bank for instant tap-to-beat authoring.
+     */
+    fun tapGrooveToPattern() {
+        val now = System.currentTimeMillis()
+        if (grooveTapStartMs.isNotEmpty() && now - grooveTapStartMs.last() > 2600L) {
+            grooveTapStartMs.clear()
+        }
+        grooveTapStartMs.add(now)
+        triggerPad(0)
+        if (grooveTapStartMs.size >= 2) {
+            val first = grooveTapStartMs.first()
+            val bpm = _uiState.value.activeKit.bpm.coerceIn(70, 190)
+            val barMs = (60_000f / bpm) * 4f
+            val row = MutableList(16) { false }
+            grooveTapStartMs.forEach { ts ->
+                val rel = ((ts - first) % barMs.toLong()).toFloat() / barMs
+                val step = (rel * 16f).toInt().coerceIn(0, 15)
+                row[step] = true
+            }
+            _uiState.update { state ->
+                val kit = state.activeKit
+                val bankIdx = kit.activeBankIndex
+                val updatedBanks = kit.banks.toMutableList()
+                val bankPat = kit.bankPattern(bankIdx).mapIndexed { idx, existing ->
+                    if (idx == 0) row else existing
+                }
+                while (updatedBanks.size <= bankIdx) updatedBanks.add(bankPat)
+                updatedBanks[bankIdx] = bankPat
+                val updatedKit = kit.copy(
+                    banks = updatedBanks,
+                    pattern = if (bankIdx == 0) bankPat else kit.pattern
+                )
+                synthEngine.updateKit(updatedKit)
+                state.copy(
+                    activeKit = updatedKit,
+                    statusMessage = "Quantized ${grooveTapStartMs.size} taps onto Kick track!"
+                )
+            }
+        }
     }
 
     fun toggleLoop() {
@@ -383,6 +435,29 @@ class BeatsViewModel(
                     it.copy(
                         isExportingSongWav = false,
                         errorMessage = err.localizedMessage ?: "Could not export song WAV."
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportPadStems(context: Context) {
+        if (_uiState.value.isExportingStems) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExportingStems = true, errorMessage = null) }
+            val result = synthEngine.exportPadStemsToMediaStore(context, _uiState.value.activeKit)
+            result.onSuccess { count ->
+                _uiState.update {
+                    it.copy(
+                        isExportingStems = false,
+                        statusMessage = "Exported $count pad WAV stems to Music/PixelDeck/Stems/"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isExportingStems = false,
+                        errorMessage = err.localizedMessage ?: "Could not export pad stems."
                     )
                 }
             }

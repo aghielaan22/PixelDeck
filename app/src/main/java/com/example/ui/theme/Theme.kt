@@ -226,9 +226,19 @@ fun PixelDeckTheme(
     content: @Composable () -> Unit
 ) {
     val palette = paletteFor(settings.themePreset, settings.accentChoice)
+    val glassConfig = LiquidGlassConfig(
+        enabled = settings.liquidGlassEnabled,
+        intensity = settings.glassIntensity,
+        specularStrength = settings.glassSpecularStrength,
+        animationSpeed = settings.glassAnimationSpeed,
+        tintStrength = settings.glassTintStrength,
+        rimWidth = settings.glassRimWidth,
+        refractionGlow = settings.glassRefractionGlow
+    )
     CompositionLocalProvider(
         LocalStudioPalette provides palette,
-        LocalHapticsEnabled provides settings.hapticsEnabled
+        LocalHapticsEnabled provides settings.hapticsEnabled,
+        LocalLiquidGlass provides glassConfig
     ) {
         MaterialTheme(
             colorScheme = buildColorScheme(palette),

@@ -157,6 +157,13 @@ class RetroSynthEngine {
     private var currentChainSlot = 0
     @Volatile
     private var masterVolume: Float = 0.85f
+    @Volatile
+    private var fxCutoff: Float = 1f
+    @Volatile
+    private var fxDrive: Float = 0f
+    @Volatile
+    private var fxActive: Boolean = false
+    private var lpState: Float = 0f
 
     private val _telemetry = MutableStateFlow(PadTelemetry())
     val telemetry: StateFlow<PadTelemetry> = _telemetry.asStateFlow()
@@ -171,6 +178,12 @@ class RetroSynthEngine {
 
     fun setMasterVolume(volume: Float) {
         masterVolume = volume.coerceIn(0f, 1f)
+    }
+
+    fun setXyFx(cutoff: Float, drive: Float, active: Boolean) {
+        fxCutoff = cutoff.coerceIn(0.06f, 1f)
+        fxDrive = drive.coerceIn(0f, 1f)
+        fxActive = active
     }
 
     fun updateKit(kit: SynthKit) {
@@ -290,6 +303,66 @@ class RetroSynthEngine {
             }
         }
 
+    /**
+     * Renders a looped PCM16 mono buffer of the active kit's groove for exact [durationSec],
+     * ready to be AAC-encoded and muxed straight into exported MP4 videos.
+     */
+    fun renderLoopPcm(kit: SynthKit, durationSec: Float): ShortArray {
+        val safeSec = durationSec.coerceIn(0.5f, 30f)
+        val totalSamples = (safeSec * SAMPLE_RATE).toInt().coerceAtLeast(1024)
+        val chain = if (kit.songChain.isNotEmpty()) kit.songChain else listOf(kit.activeBankIndex)
+        val bpm = kit.bpm.coerceIn(70, 190)
+        val sixteenthSec = 60.0 / bpm / 4.0
+        val swing = kit.swing.coerceIn(0f, 0.42f).toDouble()
+        val isEightBit = kit.bitMode.contains("8")
+
+        val triggers = mutableListOf<Pair<Int, SynthPadConfig>>()
+        var timeSec = 0.0
+        var barCursor = 0
+        while (timeSec < safeSec) {
+            val bankIdx = chain[barCursor % chain.size]
+            val bankPat = kit.bankPattern(bankIdx)
+            for (step in 0 until 16) {
+                if (timeSec >= safeSec) break
+                val samplePos = (timeSec * SAMPLE_RATE).toInt()
+                bankPat.forEachIndexed { padIdx, row ->
+                    if (row.getOrNull(step) == true) {
+                        kit.pads.getOrNull(padIdx)?.let { pad -> triggers.add(samplePos to pad) }
+                    }
+                }
+                val stepDur = if (step % 2 == 0) sixteenthSec * (1.0 + swing) else sixteenthSec * (1.0 - swing)
+                timeSec += stepDur
+            }
+            barCursor++
+        }
+        triggers.sortBy { it.first }
+
+        val pcmShorts = ShortArray(totalSamples)
+        val activeVoices = mutableListOf<ActiveVoice>()
+        var trigPtr = 0
+        val fadeOutSamples = (SAMPLE_RATE * 0.12f).toInt()
+        for (i in 0 until totalSamples) {
+            while (trigPtr < triggers.size && triggers[trigPtr].first <= i) {
+                if (activeVoices.size > 20) activeVoices.removeAt(0)
+                activeVoices.add(ActiveVoice(triggers[trigPtr].second, isEightBit))
+                trigPtr++
+            }
+            var mix = 0f
+            val iter = activeVoices.iterator()
+            while (iter.hasNext()) {
+                val v = iter.next()
+                mix += v.nextSample()
+                if (v.finished) iter.remove()
+            }
+            val env = if (i > totalSamples - fadeOutSamples) {
+                ((totalSamples - i).toFloat() / fadeOutSamples.toFloat()).coerceIn(0f, 1f)
+            } else 1f
+            val clamped = min(1f, max(-1f, mix * 0.6f * masterVolume * env))
+            pcmShorts[i] = (clamped * 32767f).toInt().toShort()
+        }
+        return pcmShorts
+    }
+
     /** Renders the entire chained song (A/B/C/D pattern banks + swing) offline to a WAV file in Music/PixelDeck/. */
     suspend fun exportSongWavToMediaStore(context: Context, kit: SynthKit): Result<String> =
         withContext(Dispatchers.Default) {
@@ -384,6 +457,101 @@ class RetroSynthEngine {
             }
         }
 
+    /**
+     * Renders every active pad in the kit's song chain (or active bank) into its own
+     * isolated mono 16-bit WAV stem file inside Music/PixelDeck/.
+     */
+    suspend fun exportPadStemsToMediaStore(context: Context, kit: SynthKit): Result<Int> =
+        withContext(Dispatchers.Default) {
+            runCatching {
+                val chain = if (kit.songChain.isNotEmpty()) kit.songChain else listOf(kit.activeBankIndex)
+                val bpm = kit.bpm.coerceIn(70, 190)
+                val sixteenthSec = 60.0 / bpm / 4.0
+                val swing = kit.swing.coerceIn(0f, 0.42f).toDouble()
+                val isEightBit = kit.bitMode.contains("8")
+                val safeKit = kit.name.lowercase()
+                    .replace(Regex("[^a-z0-9]+"), "_")
+                    .trim('_')
+                    .ifBlank { "pixeldeck_kit" }
+                val stamp = System.currentTimeMillis()
+                var exportedCount = 0
+
+                for (padIdx in 0 until kit.pads.size.coerceAtMost(8)) {
+                    val pad = kit.pads[padIdx]
+                    var timeSec = 0.0
+                    val triggers = mutableListOf<Int>()
+                    chain.forEach { bankIdx ->
+                        val row = kit.bankPattern(bankIdx).getOrNull(padIdx).orEmpty()
+                        for (step in 0 until 16) {
+                            if (row.getOrNull(step) == true) {
+                                triggers.add((timeSec * SAMPLE_RATE).toInt())
+                            }
+                            timeSec += if (step % 2 == 0) sixteenthSec * (1.0 + swing) else sixteenthSec * (1.0 - swing)
+                        }
+                    }
+                    if (triggers.isEmpty()) continue
+
+                    val tailSamples = (SAMPLE_RATE * 0.55).toInt()
+                    val totalSamples = (timeSec * SAMPLE_RATE).toInt() + tailSamples
+                    val pcmShorts = ShortArray(totalSamples)
+                    val activeVoices = mutableListOf<ActiveVoice>()
+                    var trigPtr = 0
+
+                    for (i in 0 until totalSamples) {
+                        while (trigPtr < triggers.size && triggers[trigPtr] <= i) {
+                            activeVoices.add(ActiveVoice(pad, isEightBit))
+                            trigPtr++
+                        }
+                        var mix = 0f
+                        val iter = activeVoices.iterator()
+                        while (iter.hasNext()) {
+                            val v = iter.next()
+                            mix += v.nextSample()
+                            if (v.finished) iter.remove()
+                        }
+                        val clamped = min(1f, max(-1f, mix * 0.72f * masterVolume))
+                        pcmShorts[i] = (clamped * 32767f).toInt().toShort()
+                    }
+
+                    val byteBuf = ByteBuffer.allocate(pcmShorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                    pcmShorts.forEach { byteBuf.putShort(it) }
+                    val wavBytes = wrapPcmAsWav(byteBuf.array())
+                    val safePad = pad.label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "pad${padIdx + 1}" }
+                    val fileName = "${safeKit}_stem_${padIdx + 1}_${safePad}_$stamp.wav"
+
+                    withContext(Dispatchers.IO) {
+                        val resolver = context.contentResolver
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                            put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/PixelDeck/Stems")
+                                put(MediaStore.MediaColumns.IS_PENDING, 1)
+                            }
+                        }
+                        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                        } else {
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                        }
+                        val uri = resolver.insert(collection, values) ?: error("Could not create stem WAV entry.")
+                        resolver.openOutputStream(uri)?.use { out -> out.write(wavBytes) }
+                            ?: error("Could not write stem WAV.")
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            values.clear()
+                            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                            resolver.update(uri, values, null, null)
+                        }
+                    }
+                    exportedCount++
+                }
+                if (exportedCount == 0) {
+                    error("No active sequencer steps found to export as stems.")
+                }
+                exportedCount
+            }
+        }
+
     private fun wrapPcmAsWav(pcmData: ByteArray): ByteArray {
         val totalDataLen = pcmData.size + 36
         val byteRate = SAMPLE_RATE * 2 // mono 16-bit
@@ -454,8 +622,18 @@ class RetroSynthEngine {
                             val absS = kotlin.math.abs(s)
                             if (absS > framePeaks[idx]) framePeaks[idx] = absS
                         }
-                        // Soft clip with live master volume
-                        val clamped = min(1f, max(-1f, mix * 0.65f * masterVolume))
+                        // Apply live XY Synth FX pad filter & arcade drive when engaged
+                        var processed = mix * 0.65f * masterVolume
+                        if (fxActive) {
+                            val driveAmt = 1f + fxDrive * 3.8f
+                            processed = kotlin.math.tanh((processed * driveAmt).toDouble()).toFloat()
+                            val alpha = (fxCutoff * fxCutoff).coerceIn(0.025f, 1f)
+                            lpState += alpha * (processed - lpState)
+                            processed = lpState
+                        } else {
+                            lpState = processed
+                        }
+                        val clamped = min(1f, max(-1f, processed))
                         pcmShorts[i] = (clamped * 32767f).toInt().toShort()
                     }
                     voices.removeAll { it.finished }

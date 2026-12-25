@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -149,7 +150,8 @@ fun BeatsScreen(
                         telemetry = telemetry,
                         viewModel = viewModel,
                         onHapticTick = ::tick,
-                        onExportSongWav = { viewModel.exportSongWav(context) }
+                        onExportSongWav = { viewModel.exportSongWav(context) },
+                        onExportStems = { viewModel.exportPadStems(context) }
                     )
                 }
                 Column(
@@ -183,7 +185,8 @@ fun BeatsScreen(
                     telemetry = telemetry,
                     viewModel = viewModel,
                     onHapticTick = ::tick,
-                    onExportSongWav = { viewModel.exportSongWav(context) }
+                    onExportSongWav = { viewModel.exportSongWav(context) },
+                    onExportStems = { viewModel.exportPadStems(context) }
                 )
                 BeatsPadGrid(
                     kit = state.activeKit,
@@ -518,7 +521,8 @@ private fun BeatsSongChainCard(
     telemetry: PadTelemetry,
     viewModel: BeatsViewModel,
     onHapticTick: () -> Unit,
-    onExportSongWav: () -> Unit
+    onExportSongWav: () -> Unit,
+    onExportStems: () -> Unit
 ) {
     val p = PixelDeckTheme.palette
     val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
@@ -804,6 +808,37 @@ private fun BeatsSongChainCard(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("Export Song Chain WAV (${kit.songChain.size} bars)", color = p.inkPrimary)
+                }
+            }
+
+            // Per-pad isolated WAV stem export
+            OutlinedButton(
+                onClick = { onHapticTick(); onExportStems() },
+                enabled = !state.isExportingStems,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, p.coralAccent.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("export_pad_stems_button")
+            ) {
+                if (state.isExportingStems) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = p.coralAccent
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Rendering pad stems...", color = p.coralAccent)
+                } else {
+                    Icon(
+                        Icons.Rounded.GraphicEq,
+                        contentDescription = null,
+                        tint = p.coralAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export Per-Pad WAV Stems", color = p.inkPrimary)
                 }
             }
         }

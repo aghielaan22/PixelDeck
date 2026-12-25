@@ -697,6 +697,87 @@ object StampCanvasRenderer {
         return bitmap
     }
 
+    /**
+     * Draws a single animated Kinetic Mosaic frame straight onto an Android Canvas.
+     * Powers both looping MP4 exports and Live Stage Mode visuals.
+     */
+    fun drawKineticFrame(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        tiles: List<StampTile>,
+        rows: Int,
+        cols: Int,
+        perforated: Boolean,
+        paletteId: String,
+        customPalette: StampPalette?,
+        postmarkStyle: PostmarkStyle,
+        paperGrain: Float,
+        motionStyle: com.example.data.model.KineticMotionStyle,
+        phase: Float, // 0..2*PI loop phase
+        beatEnergy: Float = 0f
+    ) {
+        val palette = paletteById(paletteId, customPalette)
+        val bg = runCatching { Color.parseColor(palette.paperHex) }.getOrDefault(Color.parseColor("#10131A"))
+        val darkBg = Color.rgb((Color.red(bg) * 0.16f).toInt(), (Color.green(bg) * 0.16f).toInt(), (Color.blue(bg) * 0.18f).toInt())
+        canvas.drawColor(darkBg)
+
+        val pad = min(width, height) * 0.055f
+        val gap = min(width, height) * 0.018f
+        val availW = width - pad * 2f - gap * (cols - 1)
+        val availH = height - pad * 2f - gap * (rows - 1)
+        val cell = min(availW / cols.coerceAtLeast(1), availH / rows.coerceAtLeast(1))
+        val gridW = cell * cols + gap * (cols - 1)
+        val gridH = cell * rows + gap * (rows - 1)
+        val ox = (width - gridW) / 2f
+        val oy = (height - gridH) / 2f
+
+        tiles.forEach { tile ->
+            val idx = tile.row * cols + tile.col
+            val cx = ox + tile.col * (cell + gap) + cell / 2f
+            val cy = oy + tile.row * (cell + gap) + cell / 2f
+            val wave = sin(phase + idx * 0.65f).toFloat()
+
+            var scale = 1f
+            var rotDeg = 0f
+            var colorShift = 0
+            when (motionStyle) {
+                com.example.data.model.KineticMotionStyle.PULSE -> {
+                    scale = (1f + 0.06f * wave + beatEnergy * 0.10f).coerceIn(0.84f, 1.14f)
+                }
+                com.example.data.model.KineticMotionStyle.ROTATE -> {
+                    rotDeg = (phase * 57.2958f / 4f) * (if (idx % 2 == 0) 1f else -1f)
+                    scale = 0.96f + beatEnergy * 0.07f
+                }
+                com.example.data.model.KineticMotionStyle.RIPPLE -> {
+                    val dist = tile.row + tile.col
+                    scale = (0.95f + 0.08f * sin(phase * 2f - dist * 0.7f) + beatEnergy * 0.06f).coerceIn(0.82f, 1.14f)
+                }
+                com.example.data.model.KineticMotionStyle.SHUFFLE -> {
+                    colorShift = ((phase / (2f * PI.toFloat())) * 4f + tile.row).toInt()
+                    scale = 1f + beatEnergy * 0.07f
+                }
+            }
+
+            canvas.save()
+            canvas.translate(cx, cy)
+            if (rotDeg != 0f) canvas.rotate(rotDeg)
+            if (scale != 1f) canvas.scale(scale, scale)
+            val rect = RectF(-cell / 2f, -cell / 2f, cell / 2f, cell / 2f)
+            drawStamp(
+                canvas = canvas,
+                bounds = rect,
+                tile = tile,
+                perforated = perforated,
+                customPalette = customPalette,
+                postmarkStyle = postmarkStyle,
+                paperGrain = paperGrain,
+                colorShiftOffset = colorShift
+            )
+            canvas.restore()
+        }
+    }
+
     fun renderSingleStampBitmap(
         tile: StampTile,
         perforated: Boolean,

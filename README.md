@@ -2,7 +2,7 @@
 
 # PixelDeck
 
-**A tactile pocket creative console combining retro synth synthesis, generative stamp art, and interactive 3D voxel sculpting — built natively for Android with Kotlin, Jetpack Compose, and Firebase AI Logic.**
+**A tactile pocket creative console combining retro synth synthesis, kinetic stamp art, interactive 3D voxel sculpting, and animated AI vector drawing — built natively for Android with Kotlin, Jetpack Compose, and Firebase AI Logic.**
 
 ![Platform](https://img.shields.io/badge/Platform-Android%20(API%2024+)-3DDC84?style=for-the-badge&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
@@ -16,7 +16,7 @@
 
 ## What is PixelDeck?
 
-PixelDeck packs three expressive creative studios into one pocket hardware-inspired workspace. Everything saves locally in your **Saved Vault**, works seamlessly across phones and tablets (adaptive bottom navigation bar & navigation rail), and supports live appearance customization across dark and light studio themes.
+PixelDeck packs four expressive creative studios into one pocket hardware-inspired workspace. Everything saves locally in your **Saved Vault**, works seamlessly across phones and tablets (adaptive bottom navigation bar & navigation rail), includes an interactive **Studio Guide** right beside the Hub settings icon, and supports live appearance customization across dark and light studio themes.
 
 ### 1. Arcade Beats — Retro Synth & Sequencer
 - **AI Synth Kit Generator:** Describe a genre or mood (e.g., *Chiptune Boss Battle*, *Midnight Synthwave*) and Gemini designs a custom 8-pad kit with waveforms, pitch envelopes, bitcrush settings, BPM, and a starter loop pattern.
@@ -43,9 +43,37 @@ PixelDeck packs three expressive creative studios into one pocket hardware-inspi
 - **On-Device Photo Sculpt:** Convert any photo from the Android Photo Picker into a height-extruded 3D voxel relief locally.
 - **Nunito Typography:** Clean, rounded studio styling tuned for playful 3D creation.
 
-### Hub Vault & Live Appearance Settings
-- **Pull-to-Refresh Saved Vault:** Instant optimistic deletion with Undo snackbar, live search, and studio filter chips (*All*, *Beats*, *Mosaic*, *Voxel*).
-- **Appearance Studio (accessible via the top Hub gear icon):** Switch live between **Obsidian**, **Warm Paper** (light daylight mode), **Midnight Neon**, and **Mono Slate**, customize accent colors and corner geometry, adjust master volume, toggle haptics, set default studio modes, and manage vault storage.
+### 4. Motion Atelier — Smart Art, Vector Layers & Animation
+- **6 Expressive Brush Engines:** Draw freehand with **Pen**, **Impasto** (Van Gogh oil ridges), **Spray** (Basquiat mist), **Marker**, **Ribbon**, and **4-Way Symmetry** mandalas on a responsive 1:1 canvas.
+- **Illustrator-Inspired Vector Tools:** Toggle **Smart Auto-Shape** snap (lines, circles, rectangles), reveal **Vector Anchor Nodes**, organize art across **3 Layers** (*Backdrop*, *Subject*, *Highlights*) with visibility toggles, and undo/redo up to 40 steps.
+- **AI Master Art Recreator:** Paint fresh structured compositions or transform your own sketch in **8 iconic styles** — *Van Gogh*, *Basquiat*, *Monet*, *Kandinsky*, *Haring Pop*, *Ukiyo-e*, *Bauhaus*, and *Neon Synth* — plus 4 built-in masterpieces (*Starry Swirl*, *Neo Crown*, *Musical Orbit*, *Neon Vortex*).
+- **After Effects-Inspired Motion Timeline:** Animate strokes with **Trim Paths** draw-on scrubbing, **Breathe**, **Orbit**, and **Beat Pulse** synced to live **Arcade Beats** telemetry via an integrated **Mini Beat Bar**.
+- **Vector `.SVG`, MP4, PNG & 3D Bridge:** Save Illustrator-ready `.SVG` files to `Documents/PixelDeck/`, inspect/copy raw SVG markup, export looping `.mp4` motion reels to `Movies/PixelDeck/`, export crisp PNGs, **save layered projects into the Vault**, or send any painting straight into **Voxel Studio** as a 3D relief.
+
+### 5. PixelDeck Post Suite — Grade, Animate & Edit
+Launched straight from the **Post Suite** rack beneath the Live Stage banner in the Hub:
+- **Color Lab *(Lightroom-inspired)*:** Non-destructive color grading deck with 9 sliders, live **RGB histogram**, draggable **Before/After split bar**, **8 LUT presets** (*Raw*, *Tokyo Neon*, *Warm Film*, *Kyoto Fade*, *Risograph*, *Noir Print*, *CRT Glow*, *Vaporwave*), **AI Mood Grade** prompts powered by Gemini, PNG export to `Pictures/PixelDeck/`, and direct sends to **Motion FX** or **Reel Cut**.
+- **Motion FX *(After Effects-inspired)*:** Layered compositor with a real **Keyframe Timeline** (Position, Scale, Rotation, Opacity, Glow with **Linear**, **Smooth**, **Bounce**, and **Elastic** easing), kinetic typography overlays, 4 particle emitters (*Dust*, *Sparks*, *Snow*, *Confetti*), **FX Stack** (*Chromatic RGB Split*, *CRT Scanlines*, *VHS Jitter*, *Halation Glow*, *Vignette*), live **Arcade Beats** sync bar, and looping MP4 export.
+- **Reel Cut *(Premiere Pro-inspired)*:** Multi-track pocket editor with a 1:1 program monitor, visual clip timeline + caption track + beat-synced audio waveform track, **Trim**, **Split at playhead**, **Reorder**, **Duplicate**, **Delete**, speed multipliers (`0.5×–2.0×`), 5 transitions (*Cut*, *Crossfade*, *Slide*, *Zoom Punch*, *Glitch Flash*), **Auto-Cut to Beat** synced to your active BPM, and final MP4 reel rendering with **baked AAC Arcade Beats audio** to `Movies/PixelDeck/`.
+
+### 6. Creative Labs, Camera Deck & Liquid Glass
+- **Mic Sampler & Chopper *(Koala Sampler-inspired)*:** Record live microphone audio via `AudioRecord` (or pull your active Arcade Beats kit), auto-slice transients into **8 playable chop pads** with **Pitch (`0.5×–2.0×`)**, **Reverse**, WAV slice export to `Music/PixelDeck/Samples/`, and a 16-step slice sequencer.
+- **Zine & Album Cover Studio *(InDesign-inspired)*:** Combine renders into *Vinyl 1:1*, *Poster 3:4*, *Spread 16:10*, and *Story 9:16* templates with bleed/crop marks, risograph grain, PNG + printable PDF export, Vault saving, and Reel Cut bridge.
+- **Kinetic Type Lab *(Cavalry-inspired)*:** Animated typography playground (*Wave*, *Orbital Ring*, *Stagger Stack*, *Glitch Split*, *Beat Pulse*) exporting transparent PNG stickers and audio-baked MP4 title cards.
+- **Live Camera Deck:** Capture live frames (with runtime camera permission + gallery fallback), preview Color Lab LUTs, extract 5-color palettes, and send in 1 tap to Color Lab, Mosaic, Voxel, or Reel Cut.
+- **Animated Liquid Glass Engine:** Toggleable in **Settings** with a live interactive preview and 6 precision sliders (*Frost Translucency*, *Specular Sheen*, *Fluid Motion Speed*, *Color Tint Bleed*, *Refraction Glow*, *Rim Border Thickness*).
+- **Organized 3-Tab Hub & `.pixeldeck` Bundles:** Spacious **Studios · Labs & Post · Vault** switcher with compact hero, side-by-side **Live Stage** + **Camera** buttons, and export/import `.pixeldeck` JSON preset packs.
+
+### Live Stage Mode & On-Device Media Exports
+- **Fullscreen Live Stage Performance Deck:** Launch from the Hub banner to jam across **Quad** (4-up split view), **Mosaic**, **Voxel 3D**, and **Atelier** beat-synced visualizers simultaneously.
+- **Interactive XY Synth FX Pad:** Sweep live low-pass **Filter Cutoff** (X) and **Arcade Drive** (Y) over your playing kit, with a **Hold FX** lock, 8 illuminated trigger pads, and live take recording.
+- **Looping MP4 Video Recorder:** Pure on-device `MediaCodec` + `MediaMuxer` recorder exporting **Kinetic Mosaic** loops, **Voxel 3D** turntables, and **Motion Atelier** animations straight to `Movies/PixelDeck/`.
+- **Per-Pad WAV Stem Export:** Isolate every active pad in your **Arcade Beats** arrangement into separate mono 16-bit WAV files saved to `Music/PixelDeck/Stems/`.
+
+### Hub Vault, Studio Guide & Live Appearance Settings
+- **Interactive Studio Guide (book icon beside Settings in Hub):** Filterable quickstart guide explaining every studio, cross-studio pipelines, Live Stage mode, and direct jump buttons.
+- **Unified Saved Vault with Visual Thumbnails:** Pull-to-refresh Vault across all 4 studios (*All*, *Beats*, *Mosaic*, *Voxel*, *Atelier*) displaying real PNG artwork thumbnails, live search, and instant optimistic deletion with Undo snackbar.
+- **Appearance Studio (gear icon in Hub):** Switch live between **Obsidian**, **Warm Paper** (light daylight mode), **Midnight Neon**, and **Mono Slate**, customize accent colors and corner geometry, adjust master volume, toggle haptics, set default studio modes, and manage vault storage.
 
 ---
 
@@ -56,10 +84,10 @@ PixelDeck packs three expressive creative studios into one pocket hardware-inspi
 | **UI & Design** | Jetpack Compose, Material 3, Adaptive `BoxWithConstraints` layouts, bundled fonts (`Space Grotesk`, `DM Sans`, `JetBrains Mono`, `Nunito`) |
 | **State & Navigation** | MVVM (`ViewModel` + `StateFlow` + `collectAsStateWithLifecycle`), Navigation Compose |
 | **AI Synthesis** | Firebase AI Logic (structured JSON schemas via Gemini) + Firebase App Check |
-| **Audio** | Native Kotlin PCM synthesis via `AudioTrack` (`RetroSynthEngine`) |
-| **3D Rendering** | Custom Compose `Canvas` 3D engine (`NativeVoxelCanvas`) with painter's sort, back-face culling, and morph interpolation + standalone Three.js HTML export |
-| **Persistence** | Room SQLite (`StudioDatabase`) for Saved Vault + Jetpack DataStore Preferences (`SettingsRepository`) |
-| **Media & I/O** | Android Photo Picker (`PickVisualMedia`), `MediaStore` WAV/PNG export, Coil image loading |
+| **Audio & Video** | Native Kotlin PCM synthesis (`RetroSynthEngine` + XY FX filter + WAV stems) & on-device `MediaCodec`/`MediaMuxer` MP4 loop recorder (`Mp4LoopRecorder`) |
+| **3D Rendering** | Custom Compose `Canvas` 3D engine (`NativeVoxelCanvas`) + offscreen `VoxelCanvasRenderer` + standalone Three.js HTML & `.OBJ` export |
+| **Persistence** | Room SQLite (`StudioDatabase`) + JSON/thumbnail `AtelierVaultStore` + Jetpack DataStore Preferences (`SettingsRepository`) |
+| **Media & I/O** | Android Photo Picker (`PickVisualMedia`), `MediaStore` WAV/PNG/PDF/SVG/MP4 export, Coil image loading |
 
 ### Project Structure
 
@@ -67,21 +95,33 @@ PixelDeck packs three expressive creative studios into one pocket hardware-inspi
 app/src/main/java/com/example/
 ├── AppCheckInitializer.kt       # Firebase App Check setup (Debug / reCAPTCHA)
 ├── MainActivity.kt              # Edge-to-edge system bars & live theme observer
+├── media/
+│   └── Mp4LoopRecorder.kt       # Native MediaCodec/MediaMuxer looping MP4 recorder
 ├── data/
-│   ├── ai/FirebaseAiService.kt  # Gemini structured JSON for kits, dioramas & exact-block morphs
-│   ├── audio/RetroSynthEngine.kt# Native PCM synth, sequencer clock & WAV export
-│   ├── local/                   # Room entities, DAO, DB & StudioRepository
-│   ├── model/                   # Beats, Mosaic & Voxel data models
+│   ├── ai/FirebaseAiService.kt  # Gemini structured JSON for kits, dioramas, themes & art
+│   ├── audio/RetroSynthEngine.kt# Native PCM synth, XY FX filter, WAV & stem export
+│   ├── local/                   # Room DB, StudioRepository & AtelierVaultStore
+│   ├── model/                   # Beats, Mosaic, Voxel & Atelier data models
 │   └── prefs/SettingsRepository.kt # DataStore appearance & studio defaults
 ├── di/AppContainer.kt           # Lightweight manual DI container
 └── ui/
-    ├── PixelDeckApp.kt          # Adaptive nav shell (Hub · Beats · Mosaic · Voxel) & NavHost
-    ├── hub/                     # Hero card, Canvas mini-previews, pull-to-refresh Vault
-    ├── beats/                   # 8-pad console, 8×20 LED visualizer, 16-step sequencer
-    ├── mosaic/                  # Seeded stamp renderer, lock/detail modal, PNG export
-    ├── voxel/                   # Native 3D canvas, built-ins, morph modal & JSON/HTML modal
-    ├── settings/                # Live theme studio, acoustics, defaults & vault tools
-    └── theme/                   # Multi-theme StudioPalette, Shapes & Typography
+    ├── PixelDeckApp.kt          # Adaptive nav shell (Hub · Beats · Mosaic · Voxel · Atelier)
+    ├── hub/                     # Hero card, Live Stage banner, thumbnail Vault
+    ├── beats/                   # 8-pad console, 8×20 LED viz, 4 banks, stems export
+    ├── mosaic/                  # Seeded stamp renderer, kinetic motion, MP4/PDF/PNG export
+    ├── voxel/                   # Native 3D canvas, morph modal, turntable MP4 & OBJ/HTML
+    ├── atelier/                 # Smart drawing, vector layers, Trim Paths, SVG/MP4 & Vault
+    ├── colorlab/                # Color grading deck, RGB histogram, LUTs & AI Mood Grade
+    ├── motionfx/                # Keyframe compositor, particles, FX stack & MP4 w/ audio
+    ├── reelcut/                 # Multi-track editor, transitions, Auto-Cut & MP4 w/ audio
+    ├── sampler/                 # Mic AudioRecord capture, auto-slicer, chop pads & WAV
+    ├── zine/                    # Vinyl/poster/spread templates, crop marks & PDF/Vault
+    ├── typelab/                 # Kinetic headlines, transparent stickers & title MP4
+    ├── camera/                  # Live Camera Deck, instant LUTs & palette extractor
+    ├── stage/                   # Fullscreen Live Stage Quad deck & XY Synth FX pad
+    ├── guide/                   # Interactive filterable Studio Guide & quick-jump cards
+    ├── settings/                # Theme studio, Liquid Glass controls, FPS/audio & vault
+    └── theme/                   # Multi-theme StudioPalette, LiquidGlass & Typography
 ```
 
 ---
@@ -97,13 +137,6 @@ app/src/main/java/com/example/
    - Run the app once on your device or emulator and copy the App Check debug token printed in Logcat.
    - Add that UUID under **Firebase Console → App Check → Manage debug tokens**.
 4. **Build & Run** on an Android device or emulator (API 24+).
-
----
-
-## Roadmap Ideas
-
-- **Turntable Video & Motion Export:** Export spinning MP4/GIF clips of voxel sculptures and beat-synced Kinetic Mosaic poster loops.
-- **Live Song Stems & `.glb` Export:** Per-pad WAV stem exports in Arcade Beats and textured `.glb` 3D exports for game engines.
 
 ---
 

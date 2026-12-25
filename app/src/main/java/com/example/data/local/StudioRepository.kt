@@ -22,8 +22,14 @@ class StudioRepository(
     val synthKits: Flow<List<SynthKitEntity>> = dao.observeSynthKits()
     val mosaicPresets: Flow<List<MosaicPresetEntity>> = dao.observeMosaicPresets()
     val voxelScenes: Flow<List<VoxelSceneEntity>> = dao.observeVoxelScenes()
+    val atelierVault: AtelierVaultStore = AtelierVaultStore(context)
+    val atelierArtworks: Flow<List<SavedAtelierArtwork>> = atelierVault.artworks
+    val postVault: PostVaultStore = PostVaultStore(context)
+    val postAssets: Flow<List<SavedPostAsset>> = postVault.assets
 
     suspend fun fetchSnapshot(): VaultSnapshot = withContext(Dispatchers.IO) {
+        atelierVault.refreshFromDisk()
+        postVault.refreshFromDisk()
         VaultSnapshot(
             kits = dao.getAllSynthKits(),
             mosaics = dao.getAllMosaicPresets(),
@@ -34,22 +40,32 @@ class StudioRepository(
     suspend fun saveSynthKit(entity: SynthKitEntity): Long = dao.insertSynthKit(entity)
     suspend fun deleteSynthKit(id: Long) = dao.deleteSynthKit(id)
 
-    suspend fun saveMosaicPreset(entity: MosaicPresetEntity): Long = dao.insertMosaicPreset(entity)
-    suspend fun deleteMosaicPreset(id: Long) = dao.deleteMosaicPreset(id)
+    suspend fun saveMosaicPreset(entity: MosaicPresetEntity, thumbnail: Bitmap? = null): Long {
+        val id = dao.insertMosaicPreset(entity)
+        if (thumbnail != null) {
+            runCatching { atelierVault.saveThumbnail("mosaic", id, thumbnail) }
+        }
+        return id
+    }
+
+    suspend fun deleteMosaicPreset(id: Long) {
+        dao.deleteMosaicPreset(id)
+    }
 
     suspend fun saveVoxelScene(
         title: String,
         prompt: String,
         aspectRatio: String,
         referenceBitmap: Bitmap?,
-        voxelHtml: String
+        voxelHtml: String,
+        thumbnail: Bitmap? = null
     ): Long {
         val imagePath = if (referenceBitmap != null) {
             saveBitmapToInternalStorage(referenceBitmap)
         } else {
             ""
         }
-        return dao.insertVoxelScene(
+        val id = dao.insertVoxelScene(
             VoxelSceneEntity(
                 title = title,
                 prompt = prompt,
@@ -58,6 +74,10 @@ class StudioRepository(
                 voxelHtml = voxelHtml
             )
         )
+        if (thumbnail != null) {
+            runCatching { atelierVault.saveThumbnail("voxel", id, thumbnail) }
+        }
+        return id
     }
 
     suspend fun restoreVoxelScene(entity: VoxelSceneEntity): Long = dao.insertVoxelScene(entity)
@@ -71,10 +91,33 @@ class StudioRepository(
         }
     }
 
+    suspend fun saveAtelierArtwork(artwork: SavedAtelierArtwork, thumbnail: Bitmap): SavedAtelierArtwork =
+        atelierVault.saveArtwork(artwork, thumbnail)
+
+    suspend fun deleteAtelierArtwork(id: String) = atelierVault.deleteArtwork(id)
+
+    suspend fun restoreAtelierArtwork(artwork: SavedAtelierArtwork) = atelierVault.restoreArtwork(artwork)
+
+    suspend fun savePostAsset(
+        kind: PostVaultKind,
+        title: String,
+        subtitle: String,
+        payloadJson: String,
+        thumbnail: Bitmap?
+    ): SavedPostAsset = postVault.saveAsset(kind, title, subtitle, payloadJson, thumbnail)
+
+    suspend fun deletePostAsset(id: String) = postVault.deleteAsset(id)
+
+    suspend fun restorePostAsset(asset: SavedPostAsset) = postVault.restoreAsset(asset)
+
+    fun vaultThumbnailFile(prefix: String, id: Long): File? = atelierVault.thumbnailFile(prefix, id)
+
     suspend fun clearAllCreations() = withContext(Dispatchers.IO) {
         dao.clearSynthKits()
         dao.clearMosaicPresets()
         dao.clearVoxelScenes()
+        atelierVault.clearAll()
+        postVault.clearAll()
         runCatching {
             File(context.filesDir, "voxel_refs").deleteRecursively()
         }

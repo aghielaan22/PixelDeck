@@ -2,11 +2,18 @@ package com.example.data.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.model.AtelierArtworkResult
+import com.example.data.model.AtelierBrush
+import com.example.data.model.AtelierPrimitiveKind
+import com.example.data.model.AtelierStroke
+import com.example.data.model.AtelierStyle
+import com.example.data.model.ColorGrade
 import com.example.data.model.PostmarkStyle
 import com.example.data.model.StampPalette
 import com.example.data.model.SynthKit
 import com.example.data.model.SynthPadConfig
 import com.example.data.model.SynthWaveform
+import com.example.data.model.VecPoint
 import com.example.data.model.VoxelBlueprint
 import com.example.data.model.VoxelBox
 import com.example.data.model.VoxelLightingMood
@@ -220,6 +227,99 @@ class FirebaseAiService {
             modelName = "gemini-3.5-flash-lite",
             generationConfig = mosaicThemeConfig(ThinkingLevel.MINIMAL)
         )
+    }
+
+    private val atelierSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Short gallery title (2-4 words)"),
+            "artistNote" to Schema.string(description = "One-sentence art direction note describing brushwork and mood"),
+            "bgHex" to Schema.string(description = "Canvas background hex color matching the artist movement"),
+            "strokes" to Schema.array(
+                description = "24 to 48 ordered vector strokes/primitives (layer 0=background, 1=midground, 2=foreground ink/highlights)",
+                items = Schema.obj(
+                    properties = mapOf(
+                        "layer" to Schema.integer(description = "0 background, 1 midground, 2 foreground"),
+                        "brush" to Schema.enumeration(
+                            listOf("PEN", "IMPASTO", "SPRAY", "MARKER", "RIBBON"),
+                            description = "Brush texture engine"
+                        ),
+                        "kind" to Schema.enumeration(
+                            listOf("POLYLINE", "CIRCLE", "RECT", "TRIANGLE", "SWIRL", "CROWN", "DOT_CLUSTER"),
+                            description = "Vector primitive type"
+                        ),
+                        "color" to Schema.string(description = "Hex color like #F5C451"),
+                        "width" to Schema.double(description = "Stroke width fraction 0.008 to 0.045"),
+                        "filled" to Schema.boolean(description = "True for filled shapes (CIRCLE, RECT, TRIANGLE)"),
+                        "alpha" to Schema.double(description = "Opacity 0.45 to 1.0"),
+                        "pts" to Schema.array(
+                            description = "Normalized [x,y] points in 0.0..1.0. CIRCLE/SWIRL: [center, edgePt]. RECT/CROWN/TRIANGLE: [topLeft, bottomRight]. POLYLINE/DOT_CLUSTER: 2 to 10 points.",
+                            items = Schema.obj(
+                                properties = mapOf(
+                                    "x" to Schema.double(description = "0.0 left to 1.0 right"),
+                                    "y" to Schema.double(description = "0.0 top to 1.0 bottom")
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+    )
+
+    private fun atelierConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = atelierSchema
+        maxOutputTokens = 8192
+        thinkingConfig = thinkingConfig {
+            thinkingLevel = level
+        }
+    }
+
+    private val primaryAtelierModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = atelierConfig(ThinkingLevel.LOW)
+        )
+    }
+
+    private val fallbackAtelierModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = atelierConfig(ThinkingLevel.MINIMAL)
+        )
+    }
+
+    private val colorGradeSchema = Schema.obj(
+        properties = mapOf(
+            "name" to Schema.string(description = "Short 2-3 word look name"),
+            "exposure" to Schema.double(description = "Exposure offset -0.5 to 0.5"),
+            "contrast" to Schema.double(description = "Contrast offset -0.4 to 0.6"),
+            "warmth" to Schema.double(description = "Temperature -0.7 cool to 0.7 warm"),
+            "tint" to Schema.double(description = "Tint -0.6 green to 0.6 magenta"),
+            "saturation" to Schema.double(description = "Saturation -1.0 mono to 0.65 vivid"),
+            "highlights" to Schema.double(description = "Highlights -0.4 to 0.4"),
+            "shadows" to Schema.double(description = "Shadows -0.4 to 0.4"),
+            "vignette" to Schema.double(description = "Vignette 0.0 to 0.7"),
+            "grain" to Schema.double(description = "Film grain 0.0 to 0.6"),
+            "crtGlow" to Schema.double(description = "Halation / CRT glow 0.0 to 0.65"),
+            "splitToneHex" to Schema.string(description = "Accent split-tone hex like #38BDF8"),
+            "splitToneStrength" to Schema.double(description = "Split tone blend 0.0 to 0.35")
+        )
+    )
+
+    private fun colorGradeConfig(level: ThinkingLevel) = generationConfig {
+        responseMimeType = "application/json"
+        responseSchema = colorGradeSchema
+        maxOutputTokens = 1024
+        thinkingConfig = thinkingConfig { thinkingLevel = level }
+    }
+
+    private val primaryColorGradeModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(modelName = "gemini-4-hydrogen", generationConfig = colorGradeConfig(ThinkingLevel.LOW))
+    }
+
+    private val fallbackColorGradeModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(modelName = "gemini-3.5-flash-lite", generationConfig = colorGradeConfig(ThinkingLevel.MINIMAL))
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -624,6 +724,157 @@ class FirebaseAiService {
             postmarkStyle = postmark,
             paperGrain = obj.optDouble("paperGrain", 0.38).toFloat().coerceIn(0f, 1f),
             perforated = obj.optBoolean("perforated", true)
+        )
+    }
+
+    /**
+     * Generates or transforms a user sketch into a multi-layered vector masterpiece
+     * in the signature brushwork and palette of iconic art movements (Van Gogh, Basquiat, Monet, etc.).
+     */
+    suspend fun generateAtelierArtwork(
+        prompt: String,
+        style: AtelierStyle,
+        sketchBitmap: Bitmap?,
+        onCharCount: (Int) -> Unit = {}
+    ): AtelierArtworkResult {
+        val safeBmp = sketchBitmap?.let { scaleDownIfNeeded(it, 512) }
+        val paletteStr = style.paletteHex.joinToString(", ")
+        val instruction = """
+            You are a master painter and motion-graphics vector illustrator recreating artwork in the style of ${style.label} (${style.artistRef}).
+            Create a striking, layered, recognizable 1:1 composition matching:
+            "$prompt"
+            ${if (safeBmp != null) "Preserve the core composition and silhouette of the user's attached sketch, elevating it with dramatic ${style.label} brushwork and color harmony." else ""}
+
+            Preferred background hex: ${style.bgHex}
+            Signature palette colors: $paletteStr
+            Preferred brush texture: ${style.defaultBrush.name}
+
+            Build 26 to 44 ordered strokes/primitives across 3 layers:
+            - Layer 0: expressive background washes, sky swirls, geometric color blocks, or horizon waves.
+            - Layer 1: main subject structure, recognizable silhouette shapes, crowns, hills, portraits, or vessels.
+            - Layer 2: signature highlights, outlines, glowing accents, stars, or neo-expressionist marks.
+            Keep every point normalized in 0.04..0.96 so nothing clips at edges.
+        """.trimIndent()
+
+        val rawJson = runWithFallback(
+            primary = primaryAtelierModel,
+            fallback = fallbackAtelierModel
+        ) { model ->
+            val sb = StringBuilder()
+            val stream = if (safeBmp != null) {
+                model.generateContentStream(
+                    content {
+                        image(safeBmp)
+                        text(instruction)
+                    }
+                )
+            } else {
+                model.generateContentStream(instruction)
+            }
+            stream.collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    sb.append(delta)
+                    onCharCount(sb.length)
+                }
+            }
+            sb.toString()
+        }
+
+        if (rawJson.isBlank()) {
+            error("Gemini returned an empty artwork.")
+        }
+
+        val obj = JSONObject(rawJson)
+        val hexRegex = Regex("^#[0-9A-Fa-f]{6}$")
+        val title = obj.optString("title", "${style.label} Study").ifBlank { "${style.label} Study" }
+        val note = obj.optString("artistNote", style.artistRef).ifBlank { style.artistRef }
+        val bgHex = obj.optString("bgHex", style.bgHex).takeIf { it.matches(hexRegex) } ?: style.bgHex
+
+        val arr = obj.optJSONArray("strokes") ?: JSONArray()
+        val strokes = mutableListOf<AtelierStroke>()
+        for (i in 0 until arr.length()) {
+            val s = arr.optJSONObject(i) ?: continue
+            val layer = s.optInt("layer", 1).coerceIn(0, 2)
+            val brushName = s.optString("brush", style.defaultBrush.name)
+            val brush = AtelierBrush.entries.firstOrNull {
+                it.name.equals(brushName, ignoreCase = true)
+            } ?: style.defaultBrush
+            val kindName = s.optString("kind", AtelierPrimitiveKind.POLYLINE.name)
+            val kind = AtelierPrimitiveKind.entries.firstOrNull {
+                it.name.equals(kindName, ignoreCase = true)
+            } ?: AtelierPrimitiveKind.POLYLINE
+            val color = s.optString("color", style.paletteHex[i % style.paletteHex.size])
+                .takeIf { it.matches(hexRegex) } ?: style.paletteHex[i % style.paletteHex.size]
+            val width = s.optDouble("width", 0.018).toFloat().coerceIn(0.006f, 0.055f)
+            val filled = s.optBoolean("filled", false)
+            val alpha = s.optDouble("alpha", 0.92).toFloat().coerceIn(0.35f, 1f)
+            val ptsArr = s.optJSONArray("pts") ?: continue
+            val pts = mutableListOf<VecPoint>()
+            for (j in 0 until ptsArr.length()) {
+                val pt = ptsArr.optJSONObject(j) ?: continue
+                pts.add(
+                    VecPoint(
+                        x = pt.optDouble("x", 0.5).toFloat().coerceIn(0.02f, 0.98f),
+                        y = pt.optDouble("y", 0.5).toFloat().coerceIn(0.02f, 0.98f)
+                    )
+                )
+            }
+            if (pts.isNotEmpty()) {
+                strokes.add(
+                    AtelierStroke(
+                        id = System.nanoTime() + i,
+                        layerIndex = layer,
+                        brush = brush,
+                        kind = kind,
+                        colorHex = color,
+                        widthFrac = width,
+                        points = pts,
+                        filled = filled,
+                        alpha = alpha
+                    )
+                )
+            }
+        }
+        if (strokes.isEmpty()) {
+            error("Gemini did not generate any brush strokes. Try another prompt.")
+        }
+        return AtelierArtworkResult(
+            title = title,
+            artistNote = note,
+            bgHex = bgHex,
+            strokes = strokes
+        )
+    }
+
+    suspend fun generateColorGrade(moodPrompt: String): ColorGrade {
+        val promptText = """
+            You are a master film colorist and Lightroom LUT designer.
+            Design a cohesive, striking color grade look for this mood: "$moodPrompt".
+            Keep exposure natural and readable (-0.35..0.35) while giving distinctive character via warmth, tint, splitToneHex, vignette, grain, and crtGlow.
+            Return ONLY JSON matching the schema.
+        """.trimIndent()
+
+        val raw = runWithFallback(primaryColorGradeModel, fallbackColorGradeModel) { model ->
+            model.generateContent(promptText).text.orEmpty()
+        }
+        val obj = JSONObject(raw)
+        val hexRegex = Regex("^#[0-9A-Fa-f]{6}$")
+        val splitHex = obj.optString("splitToneHex", "#000000").takeIf { it.matches(hexRegex) } ?: "#000000"
+        return ColorGrade(
+            name = obj.optString("name", "AI Look").ifBlank { "AI Look" }.take(24),
+            exposure = obj.optDouble("exposure", 0.0).toFloat().coerceIn(-0.6f, 0.6f),
+            contrast = obj.optDouble("contrast", 0.1).toFloat().coerceIn(-0.5f, 0.7f),
+            warmth = obj.optDouble("warmth", 0.0).toFloat().coerceIn(-0.8f, 0.8f),
+            tint = obj.optDouble("tint", 0.0).toFloat().coerceIn(-0.7f, 0.7f),
+            saturation = obj.optDouble("saturation", 0.1).toFloat().coerceIn(-1f, 0.75f),
+            highlights = obj.optDouble("highlights", 0.0).toFloat().coerceIn(-0.5f, 0.5f),
+            shadows = obj.optDouble("shadows", 0.0).toFloat().coerceIn(-0.5f, 0.5f),
+            vignette = obj.optDouble("vignette", 0.2).toFloat().coerceIn(0f, 0.8f),
+            grain = obj.optDouble("grain", 0.15).toFloat().coerceIn(0f, 0.7f),
+            crtGlow = obj.optDouble("crtGlow", 0.1).toFloat().coerceIn(0f, 0.7f),
+            splitToneHex = splitHex,
+            splitToneStrength = obj.optDouble("splitToneStrength", 0.12).toFloat().coerceIn(0f, 0.4f)
         )
     }
 

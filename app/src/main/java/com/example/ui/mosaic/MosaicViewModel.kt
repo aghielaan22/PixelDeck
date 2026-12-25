@@ -24,6 +24,7 @@ import com.example.data.model.decodeLockedTiles
 import com.example.data.model.encodeLockedTiles
 import com.example.data.model.extractPaletteFromBitmap
 import com.example.data.model.generateStampGrid
+import com.example.media.Mp4LoopRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +58,8 @@ data class MosaicUiState(
     // Multi-Format Export Studio
     val selectedExportFormat: MosaicExportFormat = MosaicExportFormat.POSTER,
     val isExporting: Boolean = false,
+    val isRecordingVideo: Boolean = false,
+    val videoProgress: Float = 0f,
     // Tile state
     val lockedTiles: Map<String, StampTile> = emptyMap(),
     val tiles: List<StampTile> = emptyList(),
@@ -455,13 +458,80 @@ class MosaicViewModel(
         }
     }
 
+    fun exportLoopVideo(context: Context) {
+        val s = _uiState.value
+        if (s.isRecordingVideo) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRecordingVideo = true, videoProgress = 0f, errorMessage = null) }
+            val result = Mp4LoopRecorder.recordCanvasLoopToMovies(
+                context = context,
+                title = "mosaic_${s.masterSeed}",
+                width = 512,
+                height = 512,
+                fps = 24,
+                durationSeconds = 3.5f,
+                onProgress = { prog -> _uiState.update { it.copy(videoProgress = prog) } }
+            ) { canvas, w, h, progress, _ ->
+                val phase = (progress * 2f * Math.PI).toFloat()
+                StampCanvasRenderer.drawKineticFrame(
+                    canvas = canvas,
+                    width = w,
+                    height = h,
+                    tiles = s.tiles,
+                    rows = s.rows,
+                    cols = s.cols,
+                    perforated = s.perforatedBorders,
+                    paletteId = s.paletteId,
+                    customPalette = s.customPalette,
+                    postmarkStyle = s.postmarkStyle,
+                    paperGrain = s.paperGrain,
+                    motionStyle = s.motionStyle,
+                    phase = phase,
+                    beatEnergy = 0.25f + 0.35f * kotlin.math.abs(kotlin.math.sin(phase * 2f))
+                )
+            }
+            result.onSuccess { fileName ->
+                _uiState.update {
+                    it.copy(
+                        isRecordingVideo = false,
+                        videoProgress = 1f,
+                        statusMessage = "Looping MP4 saved to Movies/PixelDeck/$fileName"
+                    )
+                }
+            }.onFailure { err ->
+                Log.e(TAG, "Mosaic MP4 export failed", err)
+                _uiState.update {
+                    it.copy(
+                        isRecordingVideo = false,
+                        videoProgress = 0f,
+                        errorMessage = err.localizedMessage ?: "Video export failed on this device."
+                    )
+                }
+            }
+        }
+    }
+
     fun savePreset() {
         val s = _uiState.value
         viewModelScope.launch {
             runCatching {
+                val thumb = withContext(Dispatchers.Default) {
+                    val full = StampCanvasRenderer.renderPosterBitmap(
+                        tiles = s.tiles,
+                        rows = s.rows,
+                        cols = s.cols,
+                        perforated = s.perforatedBorders,
+                        paletteId = s.paletteId,
+                        masterSeed = s.masterSeed,
+                        customPalette = s.customPalette,
+                        postmarkStyle = s.postmarkStyle,
+                        paperGrain = s.paperGrain
+                    )
+                    android.graphics.Bitmap.createScaledBitmap(full, 220, 220, true)
+                }
                 val paletteName = s.activePalette.name
                 repository.saveMosaicPreset(
-                    MosaicPresetEntity(
+                    entity = MosaicPresetEntity(
                         title = "$paletteName · ${s.masterSeed}",
                         masterSeed = s.masterSeed,
                         rows = s.rows,
@@ -470,7 +540,8 @@ class MosaicViewModel(
                         organicWeight = s.organicWeight,
                         perforatedBorders = s.perforatedBorders,
                         lockedTilesJson = encodeLockedTiles(s.lockedTiles)
-                    )
+                    ),
+                    thumbnail = thumb
                 )
             }.onSuccess {
                 _uiState.update { it.copy(statusMessage = "Saved mosaic preset \"${s.masterSeed}\"") }

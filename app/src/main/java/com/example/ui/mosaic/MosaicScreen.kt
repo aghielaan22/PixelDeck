@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +59,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -1262,6 +1264,36 @@ private fun MosaicExportStudioCard(
                     Spacer(Modifier.width(8.dp))
                     Text("Export ${fmt.label}")
                 }
+            }
+
+            val videoContext = LocalContext.current
+            OutlinedButton(
+                onClick = { onHapticTick(); viewModel.exportLoopVideo(videoContext) },
+                enabled = !state.isRecordingVideo,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, p.coralAccent.copy(alpha = 0.7f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("mosaic_export_mp4_button")
+            ) {
+                if (state.isRecordingVideo) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = p.coralAccent)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Recording MP4 (${(state.videoProgress * 100).toInt()}%)…", color = p.coralAccent)
+                } else {
+                    Icon(Icons.Rounded.Videocam, contentDescription = null, tint = p.coralAccent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export Looping MP4 (${state.motionStyle.label})", color = p.coralAccent)
+                }
+            }
+            if (state.isRecordingVideo) {
+                LinearProgressIndicator(
+                    progress = { state.videoProgress },
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                    color = p.coralAccent,
+                    trackColor = p.surfaceHigh
+                )
             }
 
             if (onSendToVoxel != null) {

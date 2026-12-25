@@ -24,6 +24,7 @@ import com.example.data.model.VoxelRenderMode
 import com.example.data.model.VoxelStarterModel
 import com.example.data.model.VoxelStarterSample
 import com.example.data.prefs.StudioSettings
+import com.example.media.Mp4LoopRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -83,6 +84,8 @@ data class VoxelUiState(
     val jsonModalTab: Int = 0, // 0 = JSON, 1 = Import, 2 = Three.js HTML, 3 = OBJ Mesh
     val importJsonText: String = "",
     val jsonErrorMessage: String? = null,
+    val isRecordingVideo: Boolean = false,
+    val videoProgress: Float = 0f,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
     val cameraResetNonce: Int = 0
@@ -710,17 +713,71 @@ class VoxelViewModel(
         _uiState.update { it.copy(isExpandedPreview = !it.isExpandedPreview) }
     }
 
+    fun exportTurntableVideo(context: Context) {
+        val s = _uiState.value
+        if (s.isRecordingVideo || s.boxes.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRecordingVideo = true, videoProgress = 0f, errorMessage = null) }
+            val result = Mp4LoopRecorder.recordCanvasLoopToMovies(
+                context = context,
+                title = "voxel_${s.sceneTitle}",
+                width = 512,
+                height = 512,
+                fps = 24,
+                durationSeconds = 4f,
+                onProgress = { prog -> _uiState.update { it.copy(videoProgress = prog) } }
+            ) { canvas, w, h, progress, _ ->
+                val yaw = 0.68f + (progress * 2f * Math.PI).toFloat()
+                VoxelCanvasRenderer.drawFrame(
+                    canvas = canvas,
+                    width = w,
+                    height = h,
+                    boxes = s.boxes,
+                    mood = s.lightingMood,
+                    yaw = yaw,
+                    pitch = 0.44f,
+                    explodeAmount = s.explodeAmount,
+                    showWireframe = s.showWireframe,
+                    zoom = 1f,
+                    pulseScale = 1f
+                )
+            }
+            result.onSuccess { fileName ->
+                _uiState.update {
+                    it.copy(
+                        isRecordingVideo = false,
+                        videoProgress = 1f,
+                        statusMessage = "3D turntable MP4 saved to Movies/PixelDeck/$fileName"
+                    )
+                }
+            }.onFailure { err ->
+                Log.e(TAG, "Voxel MP4 export failed", err)
+                _uiState.update {
+                    it.copy(
+                        isRecordingVideo = false,
+                        videoProgress = 0f,
+                        errorMessage = err.localizedMessage ?: "Video export failed on this device."
+                    )
+                }
+            }
+        }
+    }
+
     fun saveCurrentScene() {
         val s = _uiState.value
         val html = s.generatedHtml ?: VoxelSceneBuilder.buildInteractiveThreeJsHtml(s.boxes, s.lightingMood, s.sceneTitle)
         viewModelScope.launch {
             runCatching {
+                val thumb = withContext(Dispatchers.Default) {
+                    VoxelCanvasRenderer.renderThumbnail(s.boxes, s.lightingMood, 224)
+                }
                 repository.saveVoxelScene(
                     title = s.sceneTitle.ifBlank { "Voxel Sculpture" },
                     prompt = s.sceneSummary ?: s.promptInput,
                     aspectRatio = "${s.blockCount} blocks",
                     referenceBitmap = s.referenceBitmap,
-                    voxelHtml = html
+                    voxelHtml = html,
+                    thumbnail = thumb
                 )
             }.onSuccess {
                 _uiState.update { it.copy(statusMessage = "Saved \"${s.sceneTitle}\" to Vault") }
