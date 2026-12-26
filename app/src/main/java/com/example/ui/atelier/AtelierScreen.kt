@@ -108,6 +108,7 @@ import com.example.data.model.AtelierStyle
 import com.example.data.model.VecPoint
 import com.example.data.model.parseHexColor
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PixelDeckTheme
 import kotlinx.coroutines.launch
@@ -122,6 +123,8 @@ fun AtelierScreen(
     onToggleBeatLoop: () -> Unit = {},
     onTriggerBeatPad: (Int) -> Unit = {},
     onSendToVoxel: ((android.graphics.Bitmap, String) -> Unit)? = null,
+    exportFps: Int = 24,
+    onBuildAudioPcm: ((Float) -> ShortArray?)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -172,7 +175,8 @@ fun AtelierScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(p.chassis)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LiquidGlassBackdrop()
         if (isExpanded) {
             Row(
                 modifier = Modifier
@@ -220,7 +224,10 @@ fun AtelierScreen(
                         onSaveToVault = { tick(); viewModel.saveToVault() },
                         onExportPng = { tick(); viewModel.exportPng(context) },
                         onExportSvg = { tick(); viewModel.exportSvgFile(context) },
-                        onExportMp4 = { tick(); viewModel.exportLoopVideo(context) },
+                        onExportMp4 = {
+                            tick()
+                            viewModel.exportLoopVideo(context, fps = exportFps, audioPcm = onBuildAudioPcm?.invoke(4f))
+                        },
                         onInspectSvg = { tick(); viewModel.openSvgModal() },
                         onSendToVoxel = onSendToVoxel?.let { cb ->
                             {
@@ -267,7 +274,10 @@ fun AtelierScreen(
                     onSaveToVault = { tick(); viewModel.saveToVault() },
                     onExportPng = { tick(); viewModel.exportPng(context) },
                     onExportSvg = { tick(); viewModel.exportSvgFile(context) },
-                    onExportMp4 = { tick(); viewModel.exportLoopVideo(context) },
+                    onExportMp4 = {
+                        tick()
+                        viewModel.exportLoopVideo(context, fps = exportFps, audioPcm = onBuildAudioPcm?.invoke(4f))
+                    },
                     onInspectSvg = { tick(); viewModel.openSvgModal() },
                     onSendToVoxel = onSendToVoxel?.let { cb ->
                         {

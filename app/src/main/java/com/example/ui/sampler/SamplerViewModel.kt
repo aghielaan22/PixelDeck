@@ -277,6 +277,29 @@ class SamplerViewModel(
         }
     }
 
+    fun sendSelectedSliceToPad(targetPadIndex: Int) {
+        val safePad = targetPadIndex.coerceIn(0, 7)
+        if (pcmBuffer.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Record a mic clip or chop the Beat Kit first.") }
+            return
+        }
+        val slice = _uiState.value.slices.getOrNull(_uiState.value.selectedSliceIndex) ?: return
+        val extracted = extractSlicePcm(pcmBuffer, slice)
+        synthEngine.setPadCustomSample(safePad, extracted)
+        synthEngine.triggerPad(safePad)
+        _uiState.update {
+            it.copy(statusMessage = "Loaded Slice S${slice.index + 1} onto Arcade Beats Pad P${safePad + 1}!")
+        }
+    }
+
+    fun clearBeatPadSample(targetPadIndex: Int) {
+        val safePad = targetPadIndex.coerceIn(0, 7)
+        synthEngine.clearPadCustomSample(safePad)
+        _uiState.update {
+            it.copy(statusMessage = "Restored synth voice on Beat Pad P${safePad + 1}")
+        }
+    }
+
     private fun autoSlice(samples: ShortArray, sensitivity: Float): List<SamplerSlice> {
         if (samples.size < 8) {
             return List(8) { i -> SamplerSlice(i, i / 8f, (i + 1) / 8f) }

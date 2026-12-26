@@ -80,6 +80,8 @@ import com.example.ui.theme.LocalLiquidGlass
 import com.example.ui.theme.PixelDeckTheme
 import com.example.ui.typelab.TypeLabScreen
 import com.example.ui.typelab.TypeLabViewModel
+import com.example.ui.visualizer.VisualizerScreen
+import com.example.ui.visualizer.VisualizerViewModel
 import com.example.ui.voxel.VoxelCanvasRenderer
 import com.example.ui.voxel.VoxelScreen
 import com.example.ui.voxel.VoxelViewModel
@@ -99,6 +101,7 @@ const val ROUTE_REEL_CUT = "reel_cut"
 const val ROUTE_ZINE = "zine"
 const val ROUTE_TYPE_LAB = "type_lab"
 const val ROUTE_SAMPLER = "sampler"
+const val ROUTE_VISUALIZER = "visualizer"
 const val ROUTE_GUIDE = "guide"
 const val ROUTE_SETTINGS = "settings"
 
@@ -110,7 +113,8 @@ private val FULLSCREEN_ROUTES = setOf(
     ROUTE_REEL_CUT,
     ROUTE_ZINE,
     ROUTE_TYPE_LAB,
-    ROUTE_SAMPLER
+    ROUTE_SAMPLER,
+    ROUTE_VISUALIZER
 )
 
 private data class StudioTab(
@@ -148,13 +152,18 @@ fun PixelDeckApp(
         factory = AtelierViewModel.provideFactory(container.aiService, container.repository)
     )
     val colorLabViewModel: ColorLabViewModel = viewModel(
-        factory = ColorLabViewModel.provideFactory(container.aiService)
+        factory = ColorLabViewModel.provideFactory(container.aiService, container.repository)
     )
-    val motionFxViewModel: MotionFxViewModel = viewModel(factory = MotionFxViewModel.provideFactory())
-    val reelCutViewModel: ReelCutViewModel = viewModel(factory = ReelCutViewModel.provideFactory())
+    val motionFxViewModel: MotionFxViewModel = viewModel(
+        factory = MotionFxViewModel.provideFactory(container.repository)
+    )
+    val reelCutViewModel: ReelCutViewModel = viewModel(
+        factory = ReelCutViewModel.provideFactory(container.repository)
+    )
     val zineViewModel: ZineViewModel = viewModel(factory = ZineViewModel.provideFactory(container.repository))
     val typeLabViewModel: TypeLabViewModel = viewModel(factory = TypeLabViewModel.provideFactory())
     val samplerViewModel: SamplerViewModel = viewModel(factory = SamplerViewModel.provideFactory(container.synthEngine))
+    val visualizerViewModel: VisualizerViewModel = viewModel(factory = VisualizerViewModel.provideFactory())
 
     LaunchedEffect(settings.masterVolume) {
         container.synthEngine.setMasterVolume(settings.masterVolume)
@@ -246,6 +255,7 @@ fun PixelDeckApp(
                     zineViewModel = zineViewModel,
                     typeLabViewModel = typeLabViewModel,
                     samplerViewModel = samplerViewModel,
+                    visualizerViewModel = visualizerViewModel,
                     onNavigate = ::navigateTo,
                     modifier = Modifier.weight(1f)
                 )
@@ -299,6 +309,7 @@ fun PixelDeckApp(
                     zineViewModel = zineViewModel,
                     typeLabViewModel = typeLabViewModel,
                     samplerViewModel = samplerViewModel,
+                    visualizerViewModel = visualizerViewModel,
                     onNavigate = ::navigateTo,
                     modifier = Modifier.padding(innerPadding)
                 )
@@ -324,6 +335,7 @@ private fun PixelDeckNavHost(
     zineViewModel: ZineViewModel,
     typeLabViewModel: TypeLabViewModel,
     samplerViewModel: SamplerViewModel,
+    visualizerViewModel: VisualizerViewModel,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -381,6 +393,18 @@ private fun PixelDeckNavHost(
                 onOpenZine = { onNavigate(ROUTE_ZINE) },
                 onOpenTypeLab = { onNavigate(ROUTE_TYPE_LAB) },
                 onOpenSampler = { onNavigate(ROUTE_SAMPLER) },
+                onOpenVisualizer = { onNavigate(ROUTE_VISUALIZER) },
+                onApplyRemix = { tpl ->
+                    beatsViewModel.applyRemixRecipe(tpl.beatKitName, tpl.beatPrompt, tpl.beatBitMode, tpl.beatBpm, tpl.beatSwing)
+                    mosaicViewModel.applyRemixRecipe(tpl.mosaicPaletteId, tpl.mosaicSeed, tpl.mosaicPostmark)
+                    voxelViewModel.onLightingMoodSelected(tpl.voxelMood)
+                    colorLabViewModel.applyPresetById(tpl.colorLabPresetId)
+                    motionFxViewModel.applyRemixRecipe(tpl.motionFxStyleName, tpl.motionFxTitle, tpl.motionFxSubtitle, tpl.accentHex)
+                    zineViewModel.applyRemixRecipe(tpl.zineTitle, tpl.zineSubtitle, tpl.zineCatalogTag, tpl.zinePaperHex, tpl.zineInkHex, tpl.zineAccentHex)
+                    visualizerViewModel.selectModeByName(tpl.visualizerMode)
+                    visualizerViewModel.setPrimaryHex(tpl.accentHex)
+                    visualizerViewModel.setSecondaryHex(tpl.secondaryHex)
+                },
                 onOpenGuide = { onNavigate(ROUTE_GUIDE) },
                 onOpenSettings = { onNavigate(ROUTE_SETTINGS) },
                 onOpenVaultItem = { item ->
@@ -403,9 +427,18 @@ private fun PixelDeckNavHost(
                         }
                         is VaultItem.PostAsset -> {
                             when (item.entity.kind) {
-                                PostVaultKind.COLOR_LAB -> onNavigate(ROUTE_COLOR_LAB)
-                                PostVaultKind.MOTION_FX -> onNavigate(ROUTE_MOTION_FX)
-                                PostVaultKind.REEL_CUT -> onNavigate(ROUTE_REEL_CUT)
+                                PostVaultKind.COLOR_LAB -> {
+                                    colorLabViewModel.loadFromPayload(item.entity.payloadJson)
+                                    onNavigate(ROUTE_COLOR_LAB)
+                                }
+                                PostVaultKind.MOTION_FX -> {
+                                    motionFxViewModel.loadFromPayload(item.entity.payloadJson)
+                                    onNavigate(ROUTE_MOTION_FX)
+                                }
+                                PostVaultKind.REEL_CUT -> {
+                                    reelCutViewModel.loadFromPayload(item.entity.payloadJson)
+                                    onNavigate(ROUTE_REEL_CUT)
+                                }
                                 PostVaultKind.ZINE -> {
                                     zineViewModel.loadFromPayload(item.entity.payloadJson)
                                     onNavigate(ROUTE_ZINE)
@@ -429,7 +462,9 @@ private fun PixelDeckNavHost(
                 onSendToVoxel = { bitmap, seed ->
                     voxelViewModel.importMosaicPoster(bitmap, seed)
                     onNavigate(ROUTE_VOXEL)
-                }
+                },
+                exportFps = settings.videoExportFps,
+                onBuildAudioPcm = ::buildAudioIfEnabled
             )
         }
         composable(ROUTE_VOXEL) {
@@ -438,7 +473,9 @@ private fun PixelDeckNavHost(
                 isExpanded = isExpanded,
                 telemetry = synthTelemetry,
                 onToggleBeatLoop = beatsViewModel::toggleLoop,
-                onTriggerBeatPad = beatsViewModel::triggerPad
+                onTriggerBeatPad = beatsViewModel::triggerPad,
+                exportFps = settings.videoExportFps,
+                onBuildAudioPcm = ::buildAudioIfEnabled
             )
         }
         composable(ROUTE_ATELIER) {
@@ -451,7 +488,9 @@ private fun PixelDeckNavHost(
                 onSendToVoxel = { bitmap, title ->
                     voxelViewModel.importMosaicPoster(bitmap, title)
                     onNavigate(ROUTE_VOXEL)
-                }
+                },
+                exportFps = settings.videoExportFps,
+                onBuildAudioPcm = ::buildAudioIfEnabled
             )
         }
         composable(ROUTE_STAGE) {
@@ -478,7 +517,7 @@ private fun PixelDeckNavHost(
                     onNavigate(ROUTE_COLOR_LAB)
                 },
                 onSendToMosaic = { bmp ->
-                    colorLabViewModel.loadSourceBitmap(bmp, "Camera Frame")
+                    mosaicViewModel.applyPaletteFromBitmap(bmp, "Camera")
                     onNavigate(ROUTE_MOSAIC)
                 },
                 onSendToVoxel = { bmp, label ->
@@ -581,6 +620,22 @@ private fun PixelDeckNavHost(
             SamplerScreen(
                 viewModel = samplerViewModel,
                 activeKit = beatsSnapshot.activeKit,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(ROUTE_VISUALIZER) {
+            VisualizerScreen(
+                viewModel = visualizerViewModel,
+                telemetry = synthTelemetry,
+                beatBpm = beatsSnapshot.activeKit.bpm,
+                onToggleBeatLoop = beatsViewModel::toggleLoop,
+                onTriggerBeatPad = beatsViewModel::triggerPad,
+                exportFps = settings.videoExportFps,
+                onBuildAudioPcm = ::buildAudioIfEnabled,
+                onSendToReelCut = { bmp, label ->
+                    reelCutViewModel.addClip(bmp, label, "VJ LAB", accentHex = "#35F2B8")
+                    onNavigate(ROUTE_REEL_CUT)
+                },
                 onBack = { navController.popBackStack() }
             )
         }

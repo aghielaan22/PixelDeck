@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -89,6 +90,7 @@ import com.example.data.model.FxEasing
 import com.example.data.model.FxParticleStyle
 import com.example.data.model.MOTION_FX_SAMPLE_TITLES
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PixelDeckTheme
 import kotlinx.coroutines.delay
@@ -165,7 +167,8 @@ fun MotionFxScreen(
     val midLevel = maxOf(telemetry.levels.getOrNull(1) ?: 0f, telemetry.levels.getOrNull(4) ?: 0f)
     val selectedKf = state.layer.keyframes.firstOrNull { it.id == state.selectedKeyframeId }
 
-    Box(modifier = modifier.fillMaxSize().background(p.chassis)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LiquidGlassBackdrop()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -185,6 +188,9 @@ fun MotionFxScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Motion FX", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = p.inkPrimary)
                     Text("Keyframe compositor · ${state.sourceLabel}", style = MaterialTheme.typography.labelSmall, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { tick(); viewModel.saveToVault() }, modifier = Modifier.testTag("motionfx_save_vault")) {
+                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save Motion FX comp to Hub Vault", tint = p.beatsAccent)
                 }
                 IconButton(onClick = { tick(); viewModel.togglePlaying() }, modifier = Modifier.testTag("motionfx_play_toggle")) {
                     Icon(

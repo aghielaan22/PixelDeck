@@ -11,6 +11,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.ai.FirebaseAiService
+import com.example.data.local.PostVaultKind
+import com.example.data.local.StudioRepository
 import com.example.data.model.COLOR_LAB_PRESETS
 import com.example.data.model.ColorGrade
 import com.example.data.model.ColorPresetLook
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 private const val TAG = "ColorLabViewModel"
 
@@ -42,7 +45,8 @@ data class ColorLabUiState(
 )
 
 class ColorLabViewModel(
-    private val aiService: FirebaseAiService
+    private val aiService: FirebaseAiService,
+    private val repository: StudioRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ColorLabUiState())
@@ -81,6 +85,11 @@ class ColorLabViewModel(
     fun applyPreset(preset: ColorPresetLook) {
         _uiState.update { it.copy(grade = preset.grade, selectedPresetId = preset.id) }
         reprocess()
+    }
+
+    fun applyPresetById(presetId: String) {
+        val preset = COLOR_LAB_PRESETS.firstOrNull { it.id == presetId } ?: return
+        applyPreset(preset)
     }
 
     fun updateGrade(transform: (ColorGrade) -> ColorGrade) {
@@ -169,6 +178,73 @@ class ColorLabViewModel(
         }
     }
 
+    fun saveToVault() {
+        val s = _uiState.value
+        viewModelScope.launch {
+            val g = s.grade
+            val payload = JSONObject().apply {
+                put("presetId", s.selectedPresetId)
+                put("name", g.name)
+                put("exposure", g.exposure.toDouble())
+                put("contrast", g.contrast.toDouble())
+                put("warmth", g.warmth.toDouble())
+                put("tint", g.tint.toDouble())
+                put("saturation", g.saturation.toDouble())
+                put("highlights", g.highlights.toDouble())
+                put("shadows", g.shadows.toDouble())
+                put("vignette", g.vignette.toDouble())
+                put("grain", g.grain.toDouble())
+                put("crtGlow", g.crtGlow.toDouble())
+                put("splitToneHex", g.splitToneHex)
+                put("splitToneStrength", g.splitToneStrength.toDouble())
+            }.toString()
+            val thumb = latestGradedBitmap()?.let { bmp ->
+                withContext(Dispatchers.Default) {
+                    Bitmap.createScaledBitmap(bmp, 224, 224, true)
+                }
+            }
+            repository.savePostAsset(
+                kind = PostVaultKind.COLOR_LAB,
+                title = g.name.ifBlank { "Custom LUT" },
+                subtitle = "LUT · Exp ${String.format("%+.2f", g.exposure)} · Sat ${String.format("%+.2f", g.saturation)}",
+                payloadJson = payload,
+                thumbnail = thumb
+            )
+            _uiState.update { it.copy(statusMessage = "Saved \"${g.name}\" grade to Hub Vault") }
+        }
+    }
+
+    fun loadFromPayload(payloadJson: String) {
+        runCatching {
+            val o = JSONObject(payloadJson)
+            val loaded = ColorGrade(
+                name = o.optString("name", "Loaded Look"),
+                exposure = o.optDouble("exposure", 0.0).toFloat(),
+                contrast = o.optDouble("contrast", 0.0).toFloat(),
+                warmth = o.optDouble("warmth", 0.0).toFloat(),
+                tint = o.optDouble("tint", 0.0).toFloat(),
+                saturation = o.optDouble("saturation", 0.0).toFloat(),
+                highlights = o.optDouble("highlights", 0.0).toFloat(),
+                shadows = o.optDouble("shadows", 0.0).toFloat(),
+                vignette = o.optDouble("vignette", 0.0).toFloat(),
+                grain = o.optDouble("grain", 0.0).toFloat(),
+                crtGlow = o.optDouble("crtGlow", 0.0).toFloat(),
+                splitToneHex = o.optString("splitToneHex", "#000000"),
+                splitToneStrength = o.optDouble("splitToneStrength", 0.0).toFloat()
+            )
+            _uiState.update {
+                it.copy(
+                    grade = loaded,
+                    selectedPresetId = o.optString("presetId", "custom"),
+                    statusMessage = "Loaded \"${loaded.name}\" from Vault"
+                )
+            }
+            reprocess()
+        }.onFailure { e ->
+            _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Could not load saved grade.") }
+        }
+    }
+
     fun latestGradedBitmap(): Bitmap? = _uiState.value.gradedBitmap ?: _uiState.value.sourceBitmap
 
     fun consumeMessage() {
@@ -180,8 +256,11 @@ class ColorLabViewModel(
     }
 
     companion object {
-        fun provideFactory(aiService: FirebaseAiService): ViewModelProvider.Factory = viewModelFactory {
-            initializer { ColorLabViewModel(aiService) }
+        fun provideFactory(
+            aiService: FirebaseAiService,
+            repository: StudioRepository
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { ColorLabViewModel(aiService, repository) }
         }
     }
 }

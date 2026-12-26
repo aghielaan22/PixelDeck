@@ -713,7 +713,11 @@ class VoxelViewModel(
         _uiState.update { it.copy(isExpandedPreview = !it.isExpandedPreview) }
     }
 
-    fun exportTurntableVideo(context: Context) {
+    fun exportTurntableVideo(
+        context: Context,
+        fps: Int = 24,
+        audioPcm: ShortArray? = null
+    ) {
         val s = _uiState.value
         if (s.isRecordingVideo || s.boxes.isEmpty()) return
         viewModelScope.launch {
@@ -723,8 +727,9 @@ class VoxelViewModel(
                 title = "voxel_${s.sceneTitle}",
                 width = 512,
                 height = 512,
-                fps = 24,
+                fps = fps,
                 durationSeconds = 4f,
+                audioPcmMono = audioPcm,
                 onProgress = { prog -> _uiState.update { it.copy(videoProgress = prog) } }
             ) { canvas, w, h, progress, _ ->
                 val yaw = 0.68f + (progress * 2f * Math.PI).toFloat()
@@ -743,11 +748,12 @@ class VoxelViewModel(
                 )
             }
             result.onSuccess { fileName ->
+                val audioTag = if (audioPcm != null) " (with audio)" else ""
                 _uiState.update {
                     it.copy(
                         isRecordingVideo = false,
                         videoProgress = 1f,
-                        statusMessage = "3D turntable MP4 saved to Movies/PixelDeck/$fileName"
+                        statusMessage = "3D turntable MP4$audioTag saved to Movies/PixelDeck/$fileName"
                     )
                 }
             }.onFailure { err ->

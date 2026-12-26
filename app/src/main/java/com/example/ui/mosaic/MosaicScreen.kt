@@ -111,6 +111,7 @@ import com.example.data.model.StampMotifFamily
 import com.example.data.model.StampPalette
 import com.example.data.model.StampTile
 import com.example.data.model.parseHexColor
+import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PixelDeckTheme
 import kotlinx.coroutines.launch
@@ -127,6 +128,8 @@ fun MosaicScreen(
     onToggleBeatLoop: () -> Unit = {},
     onTriggerBeatPad: (Int) -> Unit = {},
     onSendToVoxel: ((android.graphics.Bitmap, String) -> Unit)? = null,
+    exportFps: Int = 24,
+    onBuildAudioPcm: ((Float) -> ShortArray?)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -200,7 +203,8 @@ fun MosaicScreen(
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
-    Box(modifier = modifier.fillMaxSize().background(p.chassis)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LiquidGlassBackdrop()
         if (isExpanded) {
             Row(
                 modifier = Modifier
@@ -243,7 +247,9 @@ fun MosaicScreen(
                         viewModel = viewModel,
                         onHapticTick = ::tick,
                         onExport = { viewModel.exportSelectedFormat(context) },
-                        onSendToVoxel = onSendToVoxel
+                        onSendToVoxel = onSendToVoxel,
+                        exportFps = exportFps,
+                        onBuildAudioPcm = onBuildAudioPcm
                     )
                     Spacer(Modifier.height(12.dp))
                 }
@@ -312,7 +318,9 @@ fun MosaicScreen(
                     viewModel = viewModel,
                     onHapticTick = ::tick,
                     onExport = { viewModel.exportSelectedFormat(context) },
-                    onSendToVoxel = onSendToVoxel
+                    onSendToVoxel = onSendToVoxel,
+                    exportFps = exportFps,
+                    onBuildAudioPcm = onBuildAudioPcm
                 )
                 Spacer(Modifier.height(14.dp))
             }
@@ -1185,7 +1193,9 @@ private fun MosaicExportStudioCard(
     viewModel: MosaicViewModel,
     onHapticTick: () -> Unit,
     onExport: () -> Unit,
-    onSendToVoxel: ((android.graphics.Bitmap, String) -> Unit)?
+    onSendToVoxel: ((android.graphics.Bitmap, String) -> Unit)?,
+    exportFps: Int = 24,
+    onBuildAudioPcm: ((Float) -> ShortArray?)? = null
 ) {
     val p = PixelDeckTheme.palette
     val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
@@ -1268,7 +1278,10 @@ private fun MosaicExportStudioCard(
 
             val videoContext = LocalContext.current
             OutlinedButton(
-                onClick = { onHapticTick(); viewModel.exportLoopVideo(videoContext) },
+                onClick = {
+                    onHapticTick()
+                    viewModel.exportLoopVideo(videoContext, fps = exportFps, audioPcm = onBuildAudioPcm?.invoke(3.5f))
+                },
                 enabled = !state.isRecordingVideo,
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, p.coralAccent.copy(alpha = 0.7f)),

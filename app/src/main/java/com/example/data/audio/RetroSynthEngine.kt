@@ -54,13 +54,18 @@ data class PadTelemetry(
 
 private class ActiveVoice(
     val pad: SynthPadConfig,
-    val isEightBit: Boolean
+    val isEightBit: Boolean,
+    private val customPcm: ShortArray? = null
 ) {
     var sampleIndex: Int = 0
-    val totalSamples: Int = max(
-        (SAMPLE_RATE * ((pad.attackMs + pad.decayMs) / 1000f)).toInt(),
-        512
-    )
+    val totalSamples: Int = if (customPcm != null && customPcm.isNotEmpty()) {
+        customPcm.size
+    } else {
+        max(
+            (SAMPLE_RATE * ((pad.attackMs + pad.decayMs) / 1000f)).toInt(),
+            512
+        )
+    }
     val attackSamples: Int = max((SAMPLE_RATE * (pad.attackMs / 1000f)).toInt(), 16)
     var phase: Double = 0.0
     var modPhase: Double = 0.0
@@ -73,6 +78,18 @@ private class ActiveVoice(
         if (sampleIndex >= totalSamples) {
             finished = true
             return 0f
+        }
+        val slice = customPcm
+        if (slice != null && slice.isNotEmpty()) {
+            val raw = (slice[sampleIndex] / 32767f) * pad.gain.coerceIn(0.2f, 1.15f)
+            val tailFade = if (totalSamples - sampleIndex < 120) {
+                (totalSamples - sampleIndex) / 120f
+            } else 1f
+            val s = raw * tailFade
+            sampleIndex++
+            val absS = kotlin.math.abs(s)
+            if (absS > peak) peak = absS
+            return s
         }
         val progress = sampleIndex.toFloat() / totalSamples.toFloat()
         val freq = pad.baseFreqHz + (pad.endFreqHz - pad.baseFreqHz) * progress.pow(0.75f)
@@ -135,6 +152,7 @@ class RetroSynthEngine {
     private val voices = CopyOnWriteArrayList<ActiveVoice>()
     private val padPeaks = FloatArray(8)
     private val vizHistory = Array(8) { FloatArray(VIZ_COLS) }
+    private val customPadSamples = arrayOfNulls<ShortArray>(8)
     private val recordLock = Any()
     private var recordingBuffer: ByteArrayOutputStream? = null
 
@@ -213,6 +231,19 @@ class RetroSynthEngine {
         }
     }
 
+    fun setPadCustomSample(padIndex: Int, pcm: ShortArray?) {
+        if (padIndex !in 0..7) return
+        customPadSamples[padIndex] = pcm?.takeIf { it.isNotEmpty() }
+    }
+
+    fun clearPadCustomSample(padIndex: Int) {
+        if (padIndex !in 0..7) return
+        customPadSamples[padIndex] = null
+    }
+
+    fun hasCustomSample(padIndex: Int): Boolean =
+        padIndex in 0..7 && customPadSamples[padIndex] != null
+
     fun triggerPad(padIndex: Int) {
         val kit = activeKit
         val pad = kit.pads.getOrNull(padIndex) ?: return
@@ -221,7 +252,8 @@ class RetroSynthEngine {
         if (voices.size > 20) {
             voices.removeAt(0)
         }
-        voices.add(ActiveVoice(pad, isEightBit))
+        val slice = if (padIndex in 0..7) customPadSamples[padIndex] else null
+        voices.add(ActiveVoice(pad, isEightBit, slice))
         padPeaks[padIndex] = max(padPeaks[padIndex], 0.96f)
     }
 
@@ -344,7 +376,9 @@ class RetroSynthEngine {
         for (i in 0 until totalSamples) {
             while (trigPtr < triggers.size && triggers[trigPtr].first <= i) {
                 if (activeVoices.size > 20) activeVoices.removeAt(0)
-                activeVoices.add(ActiveVoice(triggers[trigPtr].second, isEightBit))
+                val pad = triggers[trigPtr].second
+                val slice = if (pad.index in 0..7) customPadSamples[pad.index] else null
+                activeVoices.add(ActiveVoice(pad, isEightBit, slice))
                 trigPtr++
             }
             var mix = 0f
@@ -405,7 +439,9 @@ class RetroSynthEngine {
                 for (i in 0 until totalSamples) {
                     while (trigPtr < triggers.size && triggers[trigPtr].first <= i) {
                         if (activeVoices.size > 24) activeVoices.removeAt(0)
-                        activeVoices.add(ActiveVoice(triggers[trigPtr].second, isEightBit))
+                        val pad = triggers[trigPtr].second
+                        val slice = if (pad.index in 0..7) customPadSamples[pad.index] else null
+                        activeVoices.add(ActiveVoice(pad, isEightBit, slice))
                         trigPtr++
                     }
                     var mix = 0f
@@ -499,7 +535,8 @@ class RetroSynthEngine {
 
                     for (i in 0 until totalSamples) {
                         while (trigPtr < triggers.size && triggers[trigPtr] <= i) {
-                            activeVoices.add(ActiveVoice(pad, isEightBit))
+                            val slice = if (padIdx in 0..7) customPadSamples[padIdx] else null
+                            activeVoices.add(ActiveVoice(pad, isEightBit, slice))
                             trigPtr++
                         }
                         var mix = 0f

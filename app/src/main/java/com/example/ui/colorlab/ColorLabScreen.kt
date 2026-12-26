@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.Download
@@ -86,6 +87,7 @@ import com.example.data.model.COLOR_LAB_PRESETS
 import com.example.data.model.COLOR_LAB_SAMPLE_MOODS
 import com.example.data.model.parseHexColor
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PixelDeckTheme
 
@@ -136,7 +138,8 @@ fun ColorLabScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(p.chassis)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LiquidGlassBackdrop()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -156,6 +159,9 @@ fun ColorLabScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Color Lab", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = p.inkPrimary)
                     Text("Lightroom-style grading · ${state.sourceLabel}", style = MaterialTheme.typography.labelSmall, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { tick(); viewModel.saveToVault() }, modifier = Modifier.testTag("colorlab_save_vault")) {
+                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save grade to Hub Vault", tint = p.beatsAccent)
                 }
                 IconButton(onClick = { tick(); viewModel.toggleBeforeAfter() }, modifier = Modifier.testTag("colorlab_compare_toggle")) {
                     Icon(Icons.Rounded.Compare, contentDescription = "Toggle Before/After split", tint = if (state.showBeforeAfter) p.beatsAccent else p.inkMuted)

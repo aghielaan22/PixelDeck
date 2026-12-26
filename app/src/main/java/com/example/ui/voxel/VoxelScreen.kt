@@ -124,6 +124,7 @@ import com.example.data.model.VoxelPromptMode
 import com.example.data.model.VoxelRenderMode
 import com.example.data.model.parseHexColor
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PixelDeckTheme
 import com.example.ui.theme.VoxelNunitoTypography
@@ -137,6 +138,8 @@ fun VoxelScreen(
     telemetry: PadTelemetry = PadTelemetry(),
     onToggleBeatLoop: () -> Unit = {},
     onTriggerBeatPad: (Int) -> Unit = {},
+    exportFps: Int = 24,
+    onBuildAudioPcm: ((Float) -> ShortArray?)? = null,
     modifier: Modifier = Modifier
 ) {
     MaterialTheme(
@@ -150,6 +153,8 @@ fun VoxelScreen(
             telemetry = telemetry,
             onToggleBeatLoop = onToggleBeatLoop,
             onTriggerBeatPad = onTriggerBeatPad,
+            exportFps = exportFps,
+            onBuildAudioPcm = onBuildAudioPcm,
             modifier = modifier
         )
     }
@@ -163,6 +168,8 @@ private fun VoxelPlaygroundContent(
     telemetry: PadTelemetry,
     onToggleBeatLoop: () -> Unit,
     onTriggerBeatPad: (Int) -> Unit,
+    exportFps: Int = 24,
+    onBuildAudioPcm: ((Float) -> ShortArray?)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -215,7 +222,8 @@ private fun VoxelPlaygroundContent(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(p.chassis)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LiquidGlassBackdrop()
         if (state.isExpandedPreview && state.boxes.isNotEmpty()) {
             VoxelPreviewStage(
                 state = state,
@@ -379,7 +387,9 @@ private fun VoxelPlaygroundContent(
                 onCopy = { payload, label ->
                     clipboardManager.setText(AnnotatedString(payload))
                     scope.launch { snackbarHostState.showSnackbar("Copied $label to clipboard") }
-                }
+                },
+                exportFps = exportFps,
+                onBuildAudioPcm = onBuildAudioPcm
             )
         }
     }
@@ -1660,7 +1670,9 @@ private fun VoxelJsonModalContent(
     state: VoxelUiState,
     viewModel: VoxelViewModel,
     onHapticTick: () -> Unit,
-    onCopy: (String, String) -> Unit
+    onCopy: (String, String) -> Unit,
+    exportFps: Int = 24,
+    onBuildAudioPcm: ((Float) -> ShortArray?)? = null
 ) {
     val p = PixelDeckTheme.palette
     val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
@@ -1716,7 +1728,10 @@ private fun VoxelJsonModalContent(
 
         val ctx = LocalContext.current
         OutlinedButton(
-            onClick = { onHapticTick(); viewModel.exportTurntableVideo(ctx) },
+            onClick = {
+                onHapticTick()
+                viewModel.exportTurntableVideo(ctx, fps = exportFps, audioPcm = onBuildAudioPcm?.invoke(4f))
+            },
             enabled = !state.isRecordingVideo && state.boxes.isNotEmpty(),
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, p.coralAccent.copy(alpha = 0.7f)),

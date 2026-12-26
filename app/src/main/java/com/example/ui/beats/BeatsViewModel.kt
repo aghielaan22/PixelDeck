@@ -162,6 +162,25 @@ class BeatsViewModel(
         }
     }
 
+    fun applyRemixRecipe(name: String, prompt: String, bitMode: String, bpm: Int, swing: Float) {
+        _uiState.update { state ->
+            val updated = state.activeKit.copy(
+                name = name,
+                genrePrompt = prompt,
+                bitMode = bitMode,
+                bpm = bpm.coerceIn(70, 190),
+                swing = swing.coerceIn(0f, 0.42f)
+            )
+            synthEngine.updateKit(updated)
+            state.copy(
+                activeKit = updated,
+                promptInput = prompt,
+                selectedBitMode = bitMode,
+                statusMessage = "Loaded remix kit \"$name\" ($bpm BPM)"
+            )
+        }
+    }
+
     fun tapTempo() {
         val now = System.currentTimeMillis()
         if (tapTimestamps.isNotEmpty() && now - tapTimestamps.last() > 2200L) {

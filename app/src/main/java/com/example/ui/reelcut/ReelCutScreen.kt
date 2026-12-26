@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
@@ -87,6 +88,7 @@ import com.example.data.audio.PadTelemetry
 import com.example.data.model.REEL_CLIP_SPEED_OPTIONS
 import com.example.data.model.ReelTransition
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PixelDeckTheme
 import kotlinx.coroutines.delay
@@ -170,7 +172,8 @@ fun ReelCutScreen(
     val selectedClip = state.selectedClip
     val totalDur = state.totalDurationSec.coerceAtLeast(0.01f)
 
-    Box(modifier = modifier.fillMaxSize().background(p.chassis)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LiquidGlassBackdrop()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -190,6 +193,9 @@ fun ReelCutScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Reel Cut", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = p.inkPrimary)
                     Text("Multi-track editor · ${state.clips.size} clips · ${String.format("%.1fs", state.totalDurationSec)}", style = MaterialTheme.typography.labelSmall, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { tick(); viewModel.saveToVault() }, modifier = Modifier.testTag("reelcut_save_vault")) {
+                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save Reel Cut recipe to Hub Vault", tint = p.beatsAccent)
                 }
                 Button(
                     onClick = { tick(); viewModel.autoCutToBeat(beatBpm) },

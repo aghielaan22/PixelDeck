@@ -60,6 +60,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.GlassCard
+import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PixelDeckTheme
 
@@ -99,9 +101,9 @@ private val GUIDE_ITEMS = listOf(
             "Enter a mood or genre prompt and tap Generate Kit to craft 8 custom pads with matching BPM and a starter loop.",
             "Tap the 8×20 LED pads to play live, or toggle steps across the 16-step sequencer grid below.",
             "Switch between Pattern Banks A, B, C, and D, copy patterns forward, and arrange them in the Song Chain row.",
-            "Use Tap Tempo and the Swing slider to humanize your groove, then export a live take or full Song Chain WAV."
+            "Use Tap Tempo, the Tap Groove note button (quantizes live taps straight into Kick), and the Swing slider, then export a take or Song Chain WAV."
         ),
-        tip = "Leave a loop playing when switching to Mosaic, Voxel, or Atelier — the live audio telemetry drives real-time visuals across the whole console!",
+        tip = "Leave a loop playing when switching to Mosaic, Voxel, Atelier, or VJ Visualizer — the live audio telemetry drives real-time visuals across the whole console!",
         actionLabel = "Open Arcade Beats",
         destination = GuideDestination.BEATS
     ),
@@ -199,12 +201,12 @@ private val GUIDE_ITEMS = listOf(
         title = "Sampler, Zine, Type Lab & Liquid Glass",
         summary = "Open the Labs & Post tab in the Hub for six connected pro tools, or flip on animated Liquid Glass in Settings.",
         steps = listOf(
-            "Mic Sampler: Record real microphone audio or chop your active Beat Kit into 8 pitched/reversed pads with a 16-step sequencer.",
+            "Mic Sampler: Record real microphone audio or chop your active Beat Kit into 8 pitched/reversed pads, and tap P1–P8 to send any slice straight into Arcade Beats.",
             "Zine & Cover: Design vinyl sleeves, posters, and print spreads with bleed/crop marks, risograph grain, PNG/PDF export, and Vault saving.",
-            "Type Lab & Camera Deck: Animate kinetic headlines into stickers/title MP4s, or snap live camera frames with instant LUT previews and palette extraction.",
-            "Audio-Baked MP4s & .pixeldeck Packs: Toggle Beats audio muxing and 24/30 FPS in Settings, and export/import .pixeldeck preset bundles inside the Hub Vault tab."
+            "Type Lab, Camera Deck & VJ Visualizer: Animate kinetic headlines, extract 5-color Mosaic palettes straight from the Camera Deck, or run 5 real-time audio/mic-reactive VJ visualizer modes.",
+            "Post Vault & Audio-Baked MP4s: Bookmark Color Lab grades, Motion FX comps, and Reel Cut recipes to the Vault; Mosaic, Voxel, Atelier, Motion FX, Type Lab, Reel Cut, and VJ Visualizer all bake Beats audio into MP4s."
         ),
-        tip = "Toggle Liquid Glass in Settings for drifting refractive orbs, translucent frost, specular rim thickness, tint bleed, and motion speed sliders."
+        tip = "Try the 1-Tap Remix Recipes strip on the Hub Studios tab (Lo-Fi Vinyl, Tokyo Neon, Kyoto Print, Synth Boss) to restyle the whole console instantly, and toggle Liquid Glass in Settings for animated frosted cards everywhere."
     ),
     GuideCardItem(
         id = "pro_themes_vault",
@@ -263,11 +265,10 @@ fun GuideScreen(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(p.chassis),
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
+        LiquidGlassBackdrop()
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -489,22 +490,15 @@ private fun GuideSectionCard(
     val p = PixelDeckTheme.palette
     val onAccent = if (p.isDark) Color(0xFF070A0F) else Color.White
 
-    Surface(
-        color = p.surface,
+    GlassCard(
+        accent = accent,
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, p.bezel),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("guide_card_${item.id}")
     ) {
         Column(
-            modifier = Modifier
-                .background(
-                    Brush.linearGradient(
-                        listOf(accent.copy(alpha = if (p.isDark) 0.08f else 0.05f), Color.Transparent)
-                    )
-                )
-                .padding(18.dp),
+            modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(

@@ -10,6 +10,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.local.PostVaultKind
+import com.example.data.local.StudioRepository
 import com.example.data.model.FxEasing
 import com.example.data.model.FxKeyframe
 import com.example.data.model.FxParticleStyle
@@ -23,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.abs
 
@@ -41,7 +45,9 @@ data class MotionFxUiState(
     val statusMessage: String? = null
 )
 
-class MotionFxViewModel : ViewModel() {
+class MotionFxViewModel(
+    private val repository: StudioRepository
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MotionFxUiState())
     val uiState: StateFlow<MotionFxUiState> = _uiState.asStateFlow()
@@ -170,6 +176,20 @@ class MotionFxViewModel : ViewModel() {
         }
     }
 
+    fun applyRemixRecipe(styleName: String, title: String, subtitle: String, accentHex: String) {
+        applyPresetStyle(styleName)
+        _uiState.update { state ->
+            state.copy(
+                layer = state.layer.copy(
+                    titleText = title,
+                    subtitleText = subtitle,
+                    accentColorHex = accentHex
+                ),
+                statusMessage = "Applied remix FX \"$title\""
+            )
+        }
+    }
+
     fun renderCurrentFrameBitmap(size: Int = 512): Bitmap {
         val s = _uiState.value
         return MotionFxRenderer.renderFrameBitmap(
@@ -236,6 +256,109 @@ class MotionFxViewModel : ViewModel() {
         }
     }
 
+    fun saveToVault() {
+        val s = _uiState.value
+        val l = s.layer
+        viewModelScope.launch {
+            val kfs = JSONArray().apply {
+                l.keyframes.forEach { kf ->
+                    put(
+                        JSONObject().apply {
+                            put("id", kf.id)
+                            put("time", kf.time.toDouble())
+                            put("posX", kf.posX.toDouble())
+                            put("posY", kf.posY.toDouble())
+                            put("scale", kf.scale.toDouble())
+                            put("rotation", kf.rotation.toDouble())
+                            put("opacity", kf.opacity.toDouble())
+                            put("glow", kf.glow.toDouble())
+                            put("easing", kf.easing.name)
+                        }
+                    )
+                }
+            }
+            val payload = JSONObject().apply {
+                put("titleText", l.titleText)
+                put("subtitleText", l.subtitleText)
+                put("showTitleOverlay", l.showTitleOverlay)
+                put("titleColorHex", l.titleColorHex)
+                put("accentColorHex", l.accentColorHex)
+                put("durationSec", l.durationSec.toDouble())
+                put("particleStyle", l.particleStyle.name)
+                put("particleAmount", l.particleAmount.toDouble())
+                put("chromaticSplit", l.chromaticSplit.toDouble())
+                put("scanlines", l.scanlines.toDouble())
+                put("vhsJitter", l.vhsJitter.toDouble())
+                put("halationGlow", l.halationGlow.toDouble())
+                put("vignette", l.vignette.toDouble())
+                put("beatReactive", l.beatReactive)
+                put("keyframes", kfs)
+            }.toString()
+            val thumb = withContext(Dispatchers.Default) {
+                renderCurrentFrameBitmap(224)
+            }
+            repository.savePostAsset(
+                kind = PostVaultKind.MOTION_FX,
+                title = l.titleText.ifBlank { "Motion FX Comp" },
+                subtitle = "FX · ${l.keyframes.size} KFs · ${l.particleStyle.label}",
+                payloadJson = payload,
+                thumbnail = thumb
+            )
+            _uiState.update { it.copy(statusMessage = "Saved \"${l.titleText}\" Motion FX comp to Hub Vault") }
+        }
+    }
+
+    fun loadFromPayload(payloadJson: String) {
+        runCatching {
+            val o = JSONObject(payloadJson)
+            val arr = o.optJSONArray("keyframes")
+            val kfs = if (arr != null && arr.length() >= 2) {
+                List(arr.length()) { i ->
+                    val k = arr.getJSONObject(i)
+                    FxKeyframe(
+                        id = k.optString("id", "kf_$i"),
+                        time = k.optDouble("time", 0.0).toFloat(),
+                        posX = k.optDouble("posX", 0.0).toFloat(),
+                        posY = k.optDouble("posY", 0.0).toFloat(),
+                        scale = k.optDouble("scale", 1.0).toFloat(),
+                        rotation = k.optDouble("rotation", 0.0).toFloat(),
+                        opacity = k.optDouble("opacity", 1.0).toFloat(),
+                        glow = k.optDouble("glow", 0.15).toFloat(),
+                        easing = runCatching { FxEasing.valueOf(k.optString("easing", "SMOOTH")) }.getOrDefault(FxEasing.SMOOTH)
+                    )
+                }
+            } else {
+                _uiState.value.layer.keyframes
+            }
+            val loaded = MotionFxLayerState(
+                titleText = o.optString("titleText", "PIXELDECK"),
+                subtitleText = o.optString("subtitleText", "AFTER DARK SESSION"),
+                showTitleOverlay = o.optBoolean("showTitleOverlay", true),
+                titleColorHex = o.optString("titleColorHex", "#FFFFFF"),
+                accentColorHex = o.optString("accentColorHex", "#4DE1FF"),
+                durationSec = o.optDouble("durationSec", 4.0).toFloat(),
+                particleStyle = runCatching { FxParticleStyle.valueOf(o.optString("particleStyle", "SPARKS")) }.getOrDefault(FxParticleStyle.SPARKS),
+                particleAmount = o.optDouble("particleAmount", 0.55).toFloat(),
+                chromaticSplit = o.optDouble("chromaticSplit", 0.18).toFloat(),
+                scanlines = o.optDouble("scanlines", 0.22).toFloat(),
+                vhsJitter = o.optDouble("vhsJitter", 0.08).toFloat(),
+                halationGlow = o.optDouble("halationGlow", 0.30).toFloat(),
+                vignette = o.optDouble("vignette", 0.35).toFloat(),
+                beatReactive = o.optBoolean("beatReactive", true),
+                keyframes = kfs
+            )
+            _uiState.update {
+                it.copy(
+                    layer = loaded,
+                    selectedKeyframeId = kfs.firstOrNull()?.id,
+                    statusMessage = "Loaded \"${loaded.titleText}\" from Vault"
+                )
+            }
+        }.onFailure { e ->
+            _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Could not load Motion FX comp.") }
+        }
+    }
+
     fun consumeMessage() {
         _uiState.update { it.copy(statusMessage = null) }
     }
@@ -245,8 +368,8 @@ class MotionFxViewModel : ViewModel() {
     }
 
     companion object {
-        fun provideFactory(): ViewModelProvider.Factory = viewModelFactory {
-            initializer { MotionFxViewModel() }
+        fun provideFactory(repository: StudioRepository): ViewModelProvider.Factory = viewModelFactory {
+            initializer { MotionFxViewModel(repository) }
         }
     }
 }

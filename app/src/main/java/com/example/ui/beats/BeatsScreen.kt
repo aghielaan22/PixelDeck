@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Remove
@@ -97,6 +98,7 @@ import com.example.data.audio.PadTelemetry
 import com.example.data.model.SynthKit
 import com.example.data.model.SynthPadConfig
 import com.example.data.model.parseHexColor
+import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LocalHapticsEnabled
 import com.example.ui.theme.PixelDeckTheme
 import java.util.Locale
@@ -128,7 +130,8 @@ fun BeatsScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(p.chassis)) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LiquidGlassBackdrop()
         if (isExpanded) {
             Row(
                 modifier = Modifier
@@ -316,6 +319,20 @@ private fun BeatsHeaderCard(
                     Icon(
                         Icons.Rounded.TouchApp,
                         contentDescription = "Tap tempo"
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                FilledTonalIconButton(
+                    onClick = { onHapticTick(); viewModel.tapGrooveToPattern() },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = p.beatsAccent.copy(alpha = 0.2f),
+                        contentColor = p.beatsAccent
+                    ),
+                    modifier = Modifier.testTag("tap_groove_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.MusicNote,
+                        contentDescription = "Tap groove into Kick pattern"
                     )
                 }
                 Spacer(Modifier.width(4.dp))

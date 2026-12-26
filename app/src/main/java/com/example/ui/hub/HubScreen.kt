@@ -96,6 +96,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.model.REMIX_TEMPLATES
+import com.example.data.model.RemixTemplate
+import com.example.data.model.parseHexColor
 import com.example.ui.theme.GlassCard
 import com.example.ui.theme.LiquidGlassBackdrop
 import com.example.ui.theme.LocalHapticsEnabled
@@ -128,6 +131,8 @@ fun HubScreen(
     onOpenZine: () -> Unit,
     onOpenTypeLab: () -> Unit,
     onOpenSampler: () -> Unit,
+    onOpenVisualizer: () -> Unit,
+    onApplyRemix: (RemixTemplate) -> Unit,
     onOpenGuide: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenVaultItem: (VaultItem) -> Unit,
@@ -340,6 +345,64 @@ fun HubScreen(
                                 StudioTileCard("Motion Atelier", stringResource(R.string.studio_atelier_desc), badgeFor(state.atelierCount), p.coralAccent, Icons.Rounded.Brush, compactCards, { AtelierMiniPreview(p.coralAccent, p.mosaicAccent, p.beatsAccent) }, { tick(); onOpenAtelier() }, Modifier.fillMaxWidth().testTag("launch_atelier_card"))
                             }
                         }
+
+                        // 1-Tap Starter Remix Recipes Strip
+                        Text(
+                            text = "1-TAP REMIX RECIPES",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = p.inkSecondary,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            REMIX_TEMPLATES.forEach { tpl ->
+                                val c1 = parseHexColor(tpl.accentHex)
+                                val c2 = parseHexColor(tpl.secondaryHex)
+                                GlassCard(
+                                    accent = c1,
+                                    shape = RoundedCornerShape(16.dp),
+                                    onClick = {
+                                        tick()
+                                        onApplyRemix(tpl)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Applied \"${tpl.title}\" across studios!")
+                                        }
+                                    },
+                                    modifier = Modifier.width(168.dp).testTag("remix_template_${tpl.id}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(c1))
+                                            Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(c2))
+                                            Spacer(Modifier.weight(1f))
+                                            Text(
+                                                text = "${tpl.beatBpm}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = c1
+                                            )
+                                        }
+                                        Text(
+                                            text = tpl.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = p.inkPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = tpl.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = p.inkMuted,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     HubSection.LABS -> {
@@ -367,6 +430,20 @@ fun HubScreen(
                                 LabGridCard("Zine & Cover", "Vinyl sleeves, posters & PDF bleeds", Icons.Rounded.AutoStories, p.mosaicAccent, { tick(); onOpenZine() }, Modifier.weight(1f).testTag("launch_zine_card"))
                                 LabGridCard("Type Lab", "Kinetic headlines, stickers & title MP4", Icons.Rounded.TextFields, p.beatsAccent, { tick(); onOpenTypeLab() }, Modifier.weight(1f).testTag("launch_typelab_card"))
                             }
+                            Text(
+                                text = "LIVE AUDIO & VISUALS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = p.inkSecondary,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                            LabGridCard(
+                                title = "VJ & Audio Visualizer Lab",
+                                subtitle = "5 real-time scopes, rings, CRT matrix & beat tunnel · Mic-reactive · Audio-baked MP4",
+                                icon = Icons.Rounded.GraphicEq,
+                                accent = p.beatsAccent,
+                                onClick = { tick(); onOpenVisualizer() },
+                                modifier = Modifier.fillMaxWidth().testTag("launch_visualizer_card")
+                            )
                         }
                     }
 

@@ -454,7 +454,11 @@ class AtelierViewModel(
         }
     }
 
-    fun exportLoopVideo(context: Context) {
+    fun exportLoopVideo(
+        context: Context,
+        fps: Int = 24,
+        audioPcm: ShortArray? = null
+    ) {
         val s = _uiState.value
         if (s.isRecordingVideo || s.strokes.isEmpty()) return
         viewModelScope.launch {
@@ -464,8 +468,9 @@ class AtelierViewModel(
                 title = "atelier_${s.title}",
                 width = 512,
                 height = 512,
-                fps = 24,
+                fps = fps,
                 durationSeconds = 4f,
+                audioPcmMono = audioPcm,
                 onProgress = { prog -> _uiState.update { it.copy(videoProgress = prog) } }
             ) { canvas, w, h, progress, _ ->
                 val phase = (progress * 2f * Math.PI).toFloat()
@@ -492,11 +497,12 @@ class AtelierViewModel(
                 )
             }
             result.onSuccess { fileName ->
+                val audioTag = if (audioPcm != null) " (with audio)" else ""
                 _uiState.update {
                     it.copy(
                         isRecordingVideo = false,
                         videoProgress = 1f,
-                        statusMessage = "Looping MP4 saved to Movies/PixelDeck/$fileName"
+                        statusMessage = "Looping MP4$audioTag saved to Movies/PixelDeck/$fileName"
                     )
                 }
             }.onFailure { err ->

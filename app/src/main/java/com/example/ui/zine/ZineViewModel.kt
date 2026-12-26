@@ -271,6 +271,27 @@ class ZineViewModel(
         }
     }
 
+    fun applyRemixRecipe(
+        title: String,
+        subtitle: String,
+        catalogTag: String,
+        paperHex: String,
+        inkHex: String,
+        accentHex: String
+    ) {
+        _uiState.update {
+            it.copy(
+                title = title,
+                subtitle = subtitle,
+                catalogTag = catalogTag,
+                paperHex = paperHex,
+                inkHex = inkHex,
+                accentHex = accentHex,
+                statusMessage = "Applied remix cover \"$title\""
+            )
+        }
+    }
+
     fun exportPng(context: Context) {
         val s = _uiState.value
         if (s.isExporting) return

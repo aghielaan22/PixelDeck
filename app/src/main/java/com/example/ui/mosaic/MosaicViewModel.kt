@@ -265,6 +265,49 @@ class MosaicViewModel(
         }
     }
 
+    fun applyPaletteFromBitmap(bitmap: android.graphics.Bitmap, label: String = "Camera") {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isExtractingPhoto = true, errorMessage = null) }
+            runCatching {
+                withContext(Dispatchers.Default) {
+                    extractPaletteFromBitmap(bitmap, label = label)
+                }
+            }.onSuccess { palette ->
+                val nextSeed = "CAM-${Random.nextInt(1000, 9999)}"
+                regenerate(
+                    _uiState.value.copy(
+                        masterSeed = nextSeed,
+                        paletteId = palette.id,
+                        customPalette = palette,
+                        activeThemeId = null,
+                        isExtractingPhoto = false,
+                        statusMessage = "Applied 5-color palette from $label!"
+                    )
+                )
+            }.onFailure { e ->
+                _uiState.update {
+                    it.copy(
+                        isExtractingPhoto = false,
+                        errorMessage = e.localizedMessage ?: "Could not read colors from $label."
+                    )
+                }
+            }
+        }
+    }
+
+    fun applyRemixRecipe(paletteId: String, seed: String, postmark: com.example.data.model.PostmarkStyle) {
+        regenerate(
+            _uiState.value.copy(
+                masterSeed = seed,
+                paletteId = paletteId,
+                customPalette = null,
+                postmarkStyle = postmark,
+                activeThemeId = null,
+                statusMessage = "Applied remix style \"$seed\" to Mosaic!"
+            )
+        )
+    }
+
     // Layered Tile Remixing (auto-locks modified tile so shuffles preserve your work)
     private fun updateAndLockTile(tile: StampTile, transform: (StampTile) -> StampTile) {
         val current = _uiState.value
@@ -458,7 +501,11 @@ class MosaicViewModel(
         }
     }
 
-    fun exportLoopVideo(context: Context) {
+    fun exportLoopVideo(
+        context: Context,
+        fps: Int = 24,
+        audioPcm: ShortArray? = null
+    ) {
         val s = _uiState.value
         if (s.isRecordingVideo) return
         viewModelScope.launch {
@@ -468,8 +515,9 @@ class MosaicViewModel(
                 title = "mosaic_${s.masterSeed}",
                 width = 512,
                 height = 512,
-                fps = 24,
+                fps = fps,
                 durationSeconds = 3.5f,
+                audioPcmMono = audioPcm,
                 onProgress = { prog -> _uiState.update { it.copy(videoProgress = prog) } }
             ) { canvas, w, h, progress, _ ->
                 val phase = (progress * 2f * Math.PI).toFloat()
@@ -491,11 +539,12 @@ class MosaicViewModel(
                 )
             }
             result.onSuccess { fileName ->
+                val audioTag = if (audioPcm != null) " (with audio)" else ""
                 _uiState.update {
                     it.copy(
                         isRecordingVideo = false,
                         videoProgress = 1f,
-                        statusMessage = "Looping MP4 saved to Movies/PixelDeck/$fileName"
+                        statusMessage = "Looping MP4$audioTag saved to Movies/PixelDeck/$fileName"
                     )
                 }
             }.onFailure { err ->

@@ -57,18 +57,20 @@ Launched straight from the **Post Suite** rack beneath the Live Stage banner in 
 - **Reel Cut *(Premiere Pro-inspired)*:** Multi-track pocket editor with a 1:1 program monitor, visual clip timeline + caption track + beat-synced audio waveform track, **Trim**, **Split at playhead**, **Reorder**, **Duplicate**, **Delete**, speed multipliers (`0.5×–2.0×`), 5 transitions (*Cut*, *Crossfade*, *Slide*, *Zoom Punch*, *Glitch Flash*), **Auto-Cut to Beat** synced to your active BPM, and final MP4 reel rendering with **baked AAC Arcade Beats audio** to `Movies/PixelDeck/`.
 
 ### 6. Creative Labs, Camera Deck & Liquid Glass
-- **Mic Sampler & Chopper *(Koala Sampler-inspired)*:** Record live microphone audio via `AudioRecord` (or pull your active Arcade Beats kit), auto-slice transients into **8 playable chop pads** with **Pitch (`0.5×–2.0×`)**, **Reverse**, WAV slice export to `Music/PixelDeck/Samples/`, and a 16-step slice sequencer.
+- **Mic Sampler & Chopper *(Koala Sampler-inspired)*:** Record live microphone audio via `AudioRecord` (or pull your active Arcade Beats kit), auto-slice transients into **8 playable chop pads** with **Pitch (`0.5×–2.0×`)**, **Reverse**, **Send Slice → Beat Pad (P1–P8)** right into the main **Arcade Beats** engine/stems/MP4s, WAV slice export to `Music/PixelDeck/Samples/`, and a 16-step slice sequencer.
 - **Zine & Album Cover Studio *(InDesign-inspired)*:** Combine renders into *Vinyl 1:1*, *Poster 3:4*, *Spread 16:10*, and *Story 9:16* templates with bleed/crop marks, risograph grain, PNG + printable PDF export, Vault saving, and Reel Cut bridge.
 - **Kinetic Type Lab *(Cavalry-inspired)*:** Animated typography playground (*Wave*, *Orbital Ring*, *Stagger Stack*, *Glitch Split*, *Beat Pulse*) exporting transparent PNG stickers and audio-baked MP4 title cards.
-- **Live Camera Deck:** Capture live frames (with runtime camera permission + gallery fallback), preview Color Lab LUTs, extract 5-color palettes, and send in 1 tap to Color Lab, Mosaic, Voxel, or Reel Cut.
-- **Animated Liquid Glass Engine:** Toggleable in **Settings** with a live interactive preview and 6 precision sliders (*Frost Translucency*, *Specular Sheen*, *Fluid Motion Speed*, *Color Tint Bleed*, *Refraction Glow*, *Rim Border Thickness*).
+- **VJ & Audio Visualizer Lab:** 5 real-time audio- and mic-reactive modes (*Scope*, *Ring*, *Lissajous*, *CRT Grid*, *Beat Tunnel*) with live Mini Beat Bar, dual color swatches, reactivity/speed sliders, Reel Cut frame bridge, and audio-baked MP4 export.
+- **Live Camera Deck:** Capture live frames (with runtime camera permission + gallery fallback), preview Color Lab LUTs, extract 5-color palettes straight into **Mosaic Stamps**, and send in 1 tap to Color Lab, Mosaic, Voxel, or Reel Cut.
+- **1-Tap Starter Remix Recipes:** Horizontal strip on the Hub **Studios** tab (*Lo-Fi Vinyl Drop*, *Tokyo Neon Teaser*, *Kyoto Print Pack*, *Synth Boss Arena*) that restyles Beats, Mosaic, Voxel, Color Lab, Motion FX, Zine, and VJ Visualizer atomically.
+- **Full-Console Animated Liquid Glass & Post Vault:** Toggleable in **Settings** across every screen with a live preview and 6 sliders (*Frost Translucency*, *Specular Sheen*, *Fluid Motion Speed*, *Color Tint Bleed*, *Refraction Glow*, *Rim Border Thickness*). **Color Lab**, **Motion FX**, **Reel Cut**, and **Zine** all bookmark and reload straight from the Vault.
 - **Organized 3-Tab Hub & `.pixeldeck` Bundles:** Spacious **Studios · Labs & Post · Vault** switcher with compact hero, side-by-side **Live Stage** + **Camera** buttons, and export/import `.pixeldeck` JSON preset packs.
 
 ### Live Stage Mode & On-Device Media Exports
 - **Fullscreen Live Stage Performance Deck:** Launch from the Hub banner to jam across **Quad** (4-up split view), **Mosaic**, **Voxel 3D**, and **Atelier** beat-synced visualizers simultaneously.
 - **Interactive XY Synth FX Pad:** Sweep live low-pass **Filter Cutoff** (X) and **Arcade Drive** (Y) over your playing kit, with a **Hold FX** lock, 8 illuminated trigger pads, and live take recording.
-- **Looping MP4 Video Recorder:** Pure on-device `MediaCodec` + `MediaMuxer` recorder exporting **Kinetic Mosaic** loops, **Voxel 3D** turntables, and **Motion Atelier** animations straight to `Movies/PixelDeck/`.
-- **Per-Pad WAV Stem Export:** Isolate every active pad in your **Arcade Beats** arrangement into separate mono 16-bit WAV files saved to `Music/PixelDeck/Stems/`.
+- **Looping MP4 Video Recorder (Audio-Baked):** Pure on-device `MediaCodec` + `MediaMuxer` dual-track recorder (H.264 + AAC) baking live **Arcade Beats** audio into **Mosaic**, **Voxel**, **Atelier**, **Motion FX**, **Type Lab**, **Reel Cut**, and **VJ Visualizer** MP4s saved to `Movies/PixelDeck/` (24/30 FPS toggle in Settings).
+- **Per-Pad WAV Stem Export & Tap Groove:** Quantize live drum taps straight onto Kick with **Tap Groove**, and isolate every active pad (including custom mic slices) into separate mono 16-bit WAV stems in `Music/PixelDeck/Stems/`.
 
 ### Hub Vault, Studio Guide & Live Appearance Settings
 - **Interactive Studio Guide (book icon beside Settings in Hub):** Filterable quickstart guide explaining every studio, cross-studio pipelines, Live Stage mode, and direct jump buttons.
@@ -117,7 +119,8 @@ app/src/main/java/com/example/
     ├── sampler/                 # Mic AudioRecord capture, auto-slicer, chop pads & WAV
     ├── zine/                    # Vinyl/poster/spread templates, crop marks & PDF/Vault
     ├── typelab/                 # Kinetic headlines, transparent stickers & title MP4
-    ├── camera/                  # Live Camera Deck, instant LUTs & palette extractor
+    ├── visualizer/              # 5-mode audio/mic-reactive VJ Lab & MP4 w/ audio
+    ├── camera/                  # Live Camera Deck, instant LUTs & Mosaic palette extractor
     ├── stage/                   # Fullscreen Live Stage Quad deck & XY Synth FX pad
     ├── guide/                   # Interactive filterable Studio Guide & quick-jump cards
     ├── settings/                # Theme studio, Liquid Glass controls, FPS/audio & vault

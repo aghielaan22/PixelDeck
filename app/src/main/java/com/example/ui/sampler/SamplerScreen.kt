@@ -314,6 +314,37 @@ fun SamplerScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Save Slice WAV to Music/PixelDeck/Samples")
                         }
+                        Text(
+                            "SEND SLICE S${selectedSlice.index + 1} → ARCADE BEATS PAD",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = p.beatsAccent
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            for (padIdx in 0..7) {
+                                Surface(
+                                    onClick = { tick(); viewModel.sendSelectedSliceToPad(padIdx) },
+                                    color = p.beatsAccent.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, p.beatsAccent.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("sampler_send_pad_$padIdx")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "P${padIdx + 1}",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = p.beatsAccent
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

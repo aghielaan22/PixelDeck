@@ -10,6 +10,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.local.PostVaultKind
+import com.example.data.local.StudioRepository
 import com.example.data.model.ReelClip
 import com.example.data.model.ReelTransition
 import com.example.data.model.totalReelDuration
@@ -21,6 +23,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 private const val TAG = "ReelCutViewModel"
@@ -41,7 +45,9 @@ data class ReelCutUiState(
     val selectedClip: ReelClip? get() = clips.firstOrNull { it.id == selectedClipId } ?: clips.firstOrNull()
 }
 
-class ReelCutViewModel : ViewModel() {
+class ReelCutViewModel(
+    private val repository: StudioRepository
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ReelCutUiState())
     val uiState: StateFlow<ReelCutUiState> = _uiState.asStateFlow()
@@ -298,6 +304,79 @@ class ReelCutViewModel : ViewModel() {
         }
     }
 
+    fun saveToVault() {
+        val s = _uiState.value
+        viewModelScope.launch {
+            val clipsArr = JSONArray().apply {
+                s.clips.forEach { c ->
+                    put(
+                        JSONObject().apply {
+                            put("label", c.label)
+                            put("sourceTag", c.sourceTag)
+                            put("durationSec", c.durationSec.toDouble())
+                            put("speed", c.speed.toDouble())
+                            put("transition", c.transitionIn.name)
+                            put("caption", c.caption)
+                            put("accentHex", c.accentHex)
+                        }
+                    )
+                }
+            }
+            val payload = JSONObject().apply {
+                put("reelTitle", s.reelTitle)
+                put("showWaveformOverlay", s.showWaveformOverlay)
+                put("clips", clipsArr)
+            }.toString()
+            val thumb = s.clips.firstOrNull()?.bitmap?.let { bmp ->
+                withContext(Dispatchers.Default) {
+                    Bitmap.createScaledBitmap(bmp, 224, 224, true)
+                }
+            }
+            repository.savePostAsset(
+                kind = PostVaultKind.REEL_CUT,
+                title = s.reelTitle.ifBlank { "PixelDeck Cut" },
+                subtitle = "Reel · ${s.clips.size} clips · ${String.format("%.1fs", s.totalDurationSec)}",
+                payloadJson = payload,
+                thumbnail = thumb
+            )
+            _uiState.update { it.copy(statusMessage = "Saved \"${s.reelTitle}\" timeline to Hub Vault") }
+        }
+    }
+
+    fun loadFromPayload(payloadJson: String) {
+        runCatching {
+            val o = JSONObject(payloadJson)
+            val title = o.optString("reelTitle", "PixelDeck Cut")
+            val wave = o.optBoolean("showWaveformOverlay", true)
+            val arr = o.optJSONArray("clips")
+            _uiState.update { state ->
+                val updatedClips = if (arr != null && arr.length() > 0 && state.clips.isNotEmpty()) {
+                    state.clips.mapIndexed { idx, clip ->
+                        if (idx < arr.length()) {
+                            val meta = arr.getJSONObject(idx)
+                            clip.copy(
+                                label = meta.optString("label", clip.label),
+                                durationSec = meta.optDouble("durationSec", clip.durationSec.toDouble()).toFloat().coerceIn(0.6f, 8f),
+                                speed = meta.optDouble("speed", clip.speed.toDouble()).toFloat().coerceIn(0.5f, 2f),
+                                transitionIn = runCatching { ReelTransition.valueOf(meta.optString("transition", clip.transitionIn.name)) }.getOrDefault(clip.transitionIn),
+                                caption = meta.optString("caption", clip.caption),
+                                accentHex = meta.optString("accentHex", clip.accentHex)
+                            )
+                        } else clip
+                    }
+                } else state.clips
+                state.copy(
+                    reelTitle = title,
+                    showWaveformOverlay = wave,
+                    clips = updatedClips,
+                    statusMessage = "Loaded \"$title\" timeline recipe from Vault"
+                )
+            }
+        }.onFailure { e ->
+            _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Could not load saved reel.") }
+        }
+    }
+
     fun consumeMessage() {
         _uiState.update { it.copy(statusMessage = null) }
     }
@@ -307,8 +386,8 @@ class ReelCutViewModel : ViewModel() {
     }
 
     companion object {
-        fun provideFactory(): ViewModelProvider.Factory = viewModelFactory {
-            initializer { ReelCutViewModel() }
+        fun provideFactory(repository: StudioRepository): ViewModelProvider.Factory = viewModelFactory {
+            initializer { ReelCutViewModel(repository) }
         }
     }
 }
